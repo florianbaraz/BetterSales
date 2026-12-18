@@ -18,6 +18,10 @@ export const ProspectBriefSchema = z.object({
   /** ICP used when generating the brief (demo default: sales-call businesses). */
   icp: z.string().optional(),
   researchProvider: z.enum(["olostep", "apify", "fixture", "manual"]).optional(),
+  /** Call language for disclosure / agent greeting preference. */
+  language: z.enum(["de", "en"]).optional(),
+  /** Seller-supplied notes (not scraped) — marked in Mazed markdown. */
+  sellerNotes: z.string().optional(),
 });
 
 export type Source = z.infer<typeof SourceSchema>;

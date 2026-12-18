@@ -139,6 +139,13 @@ export function briefToMazedMarkdown(brief: ProspectBrief): string {
     "## Suggested offer (BetterSales self-sell, personalized)",
     brief.suggestedOffer,
     "",
+    brief.sellerNotes
+      ? "## Seller notes (seller_supplied — not scraped)"
+      : null,
+    brief.sellerNotes ? brief.sellerNotes : null,
+    brief.sellerNotes ? "" : null,
+    brief.language ? `**Call language:** ${brief.language}` : null,
+    brief.language ? "" : null,
     "## Sources (provenance — cite only these)",
     ...brief.sources.map((s) => `- ${s.url} (fetched ${s.fetchedAt})`),
     "",
@@ -146,7 +153,7 @@ export function briefToMazedMarkdown(brief: ProspectBrief): string {
     ...brief.complianceNotes.map((n) => `- ${n}`),
     "",
     "---",
-    "Instructions for Mazed agent: Sell BetterSales itself to this prospect (sales-call businesses). Personalize with facts from this brief only. If unknown, say you don't know. Never invent registry numbers, pricing, or personal emails. Start with AI disclosure (DE). Video session. No cold-dial of scraped numbers.",
+    `Instructions for Mazed agent: Sell BetterSales itself to this prospect (sales-call businesses). Personalize with facts from this brief only. If unknown, say you don't know. Never invent registry numbers, pricing, or personal emails. Start with AI disclosure (${brief.language === "en" ? "EN" : "DE"}). Video session. No cold-dial of scraped numbers.`,
   ];
   return lines.filter((l) => l !== null).join("\n");
 }

@@ -121,7 +121,9 @@ h1 {
 }
 
 input[type="url"],
-input[type="text"] {
+input[type="text"],
+textarea,
+select {
   width: 100%;
   border: 1px solid var(--line);
   background: #fffdf8;
@@ -129,6 +131,46 @@ input[type="text"] {
   padding: 0.75rem 0.85rem;
   font: inherit;
   color: var(--ink);
+}
+
+textarea {
+  resize: vertical;
+  min-height: 4rem;
+}
+
+.qa-gate {
+  margin-top: 1rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: rgba(255, 253, 248, 0.9);
+}
+
+.qa-gate h2 {
+  margin: 0 0 0.35rem;
+  font-size: 1.25rem;
+}
+
+.qa-status.pass {
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.qa-status.fail {
+  color: var(--accent-deep);
+  font-weight: 600;
+}
+
+.qa-gate ul {
+  margin: 0.35rem 0 0;
+  padding-left: 1.1rem;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.muted-block {
+  color: var(--muted);
+  font-size: 0.95rem;
 }
 
 input:focus {

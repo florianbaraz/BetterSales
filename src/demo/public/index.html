@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>BetterSales — Research → Mazed</title>
+    <title>BetterSales — Intake → Mazed</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -16,16 +16,20 @@
     <div class="atmosphere" aria-hidden="true"></div>
     <header class="top">
       <p class="brand">BetterSales</p>
-      <p class="tag">Public research → ProspectBrief → Mazed video (self-sell)</p>
+      <p class="tag">Intake → research → ProspectBrief → Mazed video (self-sell)</p>
     </header>
 
     <main class="shell">
       <section class="compose" aria-labelledby="compose-title">
-        <h1 id="compose-title">Prospect URL</h1>
+        <h1 id="compose-title">Prospect intake</h1>
         <p class="lede">
-          Paste a public company site. We research (Olostep → Apify → fixture),
-          show sources, then you copy the brief into Mazed KB and start a
+          Guided intake for a public company site. We research (Olostep → Apify →
+          fixture), run a QA gate, then you copy the brief into Mazed KB and start a
           <strong>video</strong> call where the agent sells BetterSales itself.
+        </p>
+        <p class="lede fine">
+          Prefer the Next.js Intake UI: <code>npm run dev</code> →
+          <a href="http://localhost:3000">http://localhost:3000</a>
         </p>
 
         <form id="research-form" class="form">
@@ -42,6 +46,33 @@
           </label>
           <div class="row">
             <label class="field">
+              <span>Company name override (optional)</span>
+              <input
+                id="companyName"
+                name="companyName"
+                type="text"
+                placeholder="Correct scrape mistakes"
+              />
+            </label>
+            <label class="field">
+              <span>Call language</span>
+              <select id="language" name="language">
+                <option value="de" selected>Deutsch (DE)</option>
+                <option value="en">English (EN)</option>
+              </select>
+            </label>
+          </div>
+          <label class="field">
+            <span>Seller notes (optional)</span>
+            <textarea
+              id="sellerNotes"
+              name="sellerNotes"
+              rows="2"
+              placeholder="Known pain, deal stage, contact role — seller_supplied, not scraped"
+            ></textarea>
+          </label>
+          <div class="row">
+            <label class="field">
               <span>Offer (default: BetterSales self-sell)</span>
               <input id="offer" name="offer" type="text" placeholder="BetterSales — turns public company research into better sales calls" />
             </label>
@@ -50,6 +81,10 @@
               <input id="icp" name="icp" type="text" placeholder="B2B sellers and teams that run sales calls (EU/AT)" />
             </label>
           </div>
+          <label class="check">
+            <input id="publicOnly" type="checkbox" required />
+            I confirm research uses public HTTP pages only (no login walls / no personal lead lists)
+          </label>
           <label class="check">
             <input id="forceFixture" type="checkbox" />
             Use offline fixture (no live scrape)
@@ -62,7 +97,7 @@
             <a id="call-link" class="btn call" href="#" target="_blank" rel="noopener" hidden>
               Mazed video call
             </a>
-            <button type="button" id="call-mcp" class="btn call" hidden>
+            <button type="button" id="call-mcp" class="btn call" hidden disabled>
               Start Mazed video (MCP)
             </button>
             <span id="call-missing" class="btn call muted" hidden>
@@ -73,6 +108,12 @@
 
         <p id="status" class="status" role="status"></p>
         <ul id="warnings" class="warnings" hidden></ul>
+        <div id="qa-gate" class="qa-gate" hidden>
+          <h2>QA gate</h2>
+          <p id="qa-status" class="qa-status"></p>
+          <ul id="qa-errors"></ul>
+          <ul id="qa-warnings"></ul>
+        </div>
       </section>
 
       <section class="results" id="results" hidden>
@@ -82,6 +123,8 @@
             <p class="meta" id="brief-meta"></p>
             <h3>Summary</h3>
             <p id="summary"></p>
+            <h3>Seller notes</h3>
+            <p id="seller-notes-out" class="muted-block"></p>
             <h3>Products / services</h3>
             <ul id="products"></ul>
             <h3>Pain points</h3>
@@ -100,7 +143,7 @@
               <ul id="compliance-card"></ul>
               <p class="fine">
                 No cold-dial from scraped numbers. Judge-initiated Mazed
-                <strong>video</strong> session only. AI disclosure first (DE).
+                <strong>video</strong> session only. AI disclosure first.
               </p>
             </div>
             <div class="mazed-box" aria-labelledby="mazed-title">
@@ -111,7 +154,7 @@
                 <ol id="mazed-checklist"></ol>
               </details>
               <details>
-                <summary>DE disclosure (copy into greeting node)</summary>
+                <summary>Disclosure (copy into greeting node)</summary>
                 <pre id="disclosure" class="disclosure"></pre>
               </details>
             </div>
