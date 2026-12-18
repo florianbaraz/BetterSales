@@ -135,7 +135,7 @@ copyBtn.addEventListener("click", async () => {
 });
 
 callMcpBtn.addEventListener("click", async () => {
-  statusEl.textContent = "Starting Mazed session via MCP…";
+    statusEl.textContent = "Starting Mazed video session via MCP…";
   callMcpBtn.disabled = true;
   try {
     const res = await fetch("/api/mazed/session", {
@@ -147,7 +147,7 @@ callMcpBtn.addEventListener("click", async () => {
     if (!res.ok) throw new Error(data.error || res.statusText);
     if (!data.joinUrl) throw new Error("No joinUrl from Mazed MCP");
     window.open(data.joinUrl, "_blank", "noopener");
-    statusEl.textContent = "Mazed session opened — join URL is per-call (not a static embed)";
+    statusEl.textContent = "Mazed video session opened — join URL is per-call (not a static embed)";
   } catch (err) {
     statusEl.textContent = err instanceof Error ? err.message : String(err);
   } finally {

@@ -16,11 +16,11 @@ export function getOfferParams(overrides?: Partial<OfferParams>): OfferParams {
     offer:
       overrides?.offer?.trim() ||
       process.env.OFFER?.trim() ||
-      "Flexible B2B offer tailored to the prospect brief",
+      "BetterSales — turns public company research into better sales calls",
     icp:
       overrides?.icp?.trim() ||
       process.env.ICP?.trim() ||
-      "Austrian / EU mid-market companies with a public website",
+      "B2B sellers and teams that run sales calls (EU/AT)",
   };
 }
 

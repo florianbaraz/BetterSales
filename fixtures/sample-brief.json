@@ -11,30 +11,30 @@
       "fetchedAt": "2026-12-18T12:00:05.000Z"
     }
   ],
-  "summary": "Österreichisches B2B-Unternehmen für industrielle Sensorik und Wartungssoftware. Öffentliche Website betont Effizienz in der Anlagenüberwachung und schnelle Integration. (Offline-Fixture für Demo ohne API-Keys.)",
+  "summary": "Österreichisches B2B-Unternehmen für industrielle Sensorik und Wartungssoftware. Öffentliche Website betont Effizienz in der Anlagenüberwachung und schnelle Integration. Vertrieb läuft über Sales-Calls und Demo-Termine — passender ICP für BetterSales Self-Sell. (Offline-Fixture für Demo ohne API-Keys.)",
   "productsOrServices": [
     "Industrie-Sensorik",
     "Wartungs- und Monitoring-Software",
     "Integrationsberatung"
   ],
   "likelyPainPoints": [
-    "Hoher manueller Aufwand bei Prospect-Recherche vor Calls",
+    "Hoher manueller Aufwand bei Prospect-Recherche vor Sales-Calls",
     "Wenig personalisierte Erstgespräche trotz öffentlicher Firmendaten",
-    "Lange Vorlaufzeit bis zum qualifizierten Termin"
+    "Lange Vorlaufzeit bis zum qualifizierten Demo-Termin"
   ],
   "talkingPoints": [
-    "Öffentliche Produktseiten zeigen klaren Fokus auf Monitoring-Effizienz",
-    "Impressum/Kontakt deuten auf AT-Sitz — EU/AT-Compliance passt zum Demo-Narrativ",
-    "Kurz Discovery: wo entstehen heute die größten Reibungen in der Lead-Vorbereitung?"
+    "Öffentliche Produktseiten zeigen klaren Fokus auf Monitoring-Effizienz — Ideal, um BetterSales-Research am echten Prospect zu zeigen",
+    "Sales-Call-/Demo-Vertrieb: BetterSales verkürzt Briefing-Zeit vor dem nächsten Call",
+    "Kurz Discovery: Wie bereiten Sie heute Sales-Calls vor — und wo würde ein öffentlicher ProspectBrief am meisten Zeit sparen?"
   ],
-  "suggestedOffer": "Flexible B2B offer tailored to the prospect brief — angepasst an Beispiel Technik GmbH",
+  "suggestedOffer": "BetterSales — turns public company research into better sales calls — angepasst an Beispiel Technik GmbH",
   "complianceNotes": [
     "AI disclosure required at call start",
     "Public HTTP pages only",
-    "Judge/teammate call via embed — not cold outbound",
+    "Judge/teammate Mazed video call — not cold outbound",
     "Demo retention only; wipe brief on request",
     "Fixture data — replace with live Olostep/Apify research in demo"
   ],
-  "icp": "Austrian / EU mid-market companies with a public website",
+  "icp": "B2B sellers and teams that run sales calls (EU/AT)",
   "researchProvider": "fixture"
 }

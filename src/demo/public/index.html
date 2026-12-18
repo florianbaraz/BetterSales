@@ -16,7 +16,7 @@
     <div class="atmosphere" aria-hidden="true"></div>
     <header class="top">
       <p class="brand">BetterSales</p>
-      <p class="tag">Public research → ProspectBrief → Mazed voice/video</p>
+      <p class="tag">Public research → ProspectBrief → Mazed video (self-sell)</p>
     </header>
 
     <main class="shell">
@@ -24,7 +24,8 @@
         <h1 id="compose-title">Prospect URL</h1>
         <p class="lede">
           Paste a public company site. We research (Olostep → Apify → fixture),
-          show sources, then you copy the brief into Mazed KB and start the call.
+          show sources, then you copy the brief into Mazed KB and start a
+          <strong>video</strong> call where the agent sells BetterSales itself.
         </p>
 
         <form id="research-form" class="form">
@@ -41,12 +42,12 @@
           </label>
           <div class="row">
             <label class="field">
-              <span>Offer (parameterized)</span>
-              <input id="offer" name="offer" type="text" placeholder="Your offer sentence" />
+              <span>Offer (default: BetterSales self-sell)</span>
+              <input id="offer" name="offer" type="text" placeholder="BetterSales — turns public company research into better sales calls" />
             </label>
             <label class="field">
-              <span>ICP (parameterized)</span>
-              <input id="icp" name="icp" type="text" placeholder="Target ICP" />
+              <span>ICP (sales-call businesses)</span>
+              <input id="icp" name="icp" type="text" placeholder="B2B sellers and teams that run sales calls (EU/AT)" />
             </label>
           </div>
           <label class="check">
@@ -59,10 +60,10 @@
               Copy for Mazed KB
             </button>
             <a id="call-link" class="btn call" href="#" target="_blank" rel="noopener" hidden>
-              Call with Mazed
+              Mazed video call
             </a>
             <button type="button" id="call-mcp" class="btn call" hidden>
-              Start Mazed call (MCP)
+              Start Mazed video (MCP)
             </button>
             <span id="call-missing" class="btn call muted" hidden>
               Set MAZED_EMBED_URL or MCP
@@ -98,12 +99,12 @@
               <h2 id="comp-title">Compliance</h2>
               <ul id="compliance-card"></ul>
               <p class="fine">
-                No cold-dial from scraped numbers. Judge-initiated Mazed embed
-                only. AI disclosure first (DE).
+                No cold-dial from scraped numbers. Judge-initiated Mazed
+                <strong>video</strong> session only. AI disclosure first (DE).
               </p>
             </div>
             <div class="mazed-box" aria-labelledby="mazed-title">
-              <h2 id="mazed-title">Mazed (human)</h2>
+              <h2 id="mazed-title">Mazed video</h2>
               <ol id="mazed-steps"></ol>
               <details>
                 <summary>Canvas checklist</summary>
