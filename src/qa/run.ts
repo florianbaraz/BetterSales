@@ -204,7 +204,14 @@ function leadRouter(opts: { xai: XaiMode; xaiBodies: string[] }): MockRoute {
       const raw = String(init?.body ?? "");
       opts.xaiBodies.push(raw);
       if (opts.xai === "error") return jsonResponse({ error: "overloaded" }, 503);
-      const prompt = (JSON.parse(raw) as { input: Array<{ content: string }> }).input[1]!.content;
+      const parsed = JSON.parse(raw) as {
+        input: Array<{ role?: string; content: string }> | string;
+        instructions?: string;
+      };
+      const prompt =
+        typeof parsed.input === "string"
+          ? parsed.input
+          : (parsed.input.find((m) => m.role === "user") ?? parsed.input.at(-1))!.content;
       const ids = new Map<string, string>();
       for (const m of prompt.matchAll(/\[(S\d+)\] kind=\S+ firstParty=\S+ url=(\S+)/g)) {
         ids.set(m[2]!, m[1]!);
@@ -1020,8 +1027,15 @@ const checks: Check[] = [
       assert.equal(sourceUrls.some((u) => /linkedin/i.test(u)), false);
 
       assert.equal(xaiBodies.length, 1);
-      const sent = JSON.parse(xaiBodies[0]!) as { model: string; text: { format: { type: string; strict: boolean } } };
+      const sent = JSON.parse(xaiBodies[0]!) as {
+        model: string;
+        instructions?: string;
+        reasoning?: { effort?: string };
+        text: { format: { type: string; strict: boolean } };
+      };
       assert.equal(sent.model, "grok-4.7");
+      assert.equal(sent.reasoning?.effort, "low");
+      assert.ok(typeof sent.instructions === "string" && sent.instructions.length > 40);
       assert.equal(sent.text.format.type, "json_schema");
       assert.equal(sent.text.format.strict, true);
       assert.equal(xaiBodies[0]!.includes("660 1234567"), false, "mobiles redacted before the LLM");

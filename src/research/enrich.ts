@@ -599,20 +599,37 @@ function buildUserPrompt(input: {
   ].join("\n");
 }
 
-function responseText(data: unknown): string {
+/** Pull JSON/text from a Responses (or chat-completions) payload. */
+export function responseText(data: unknown): string {
   const d = data as {
     output_text?: string;
-    output?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
-    choices?: Array<{ message?: { content?: string } }>;
+    output?: Array<{
+      type?: string;
+      content?: string | Array<{ type?: string; text?: string }>;
+    }>;
+    choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> } }>;
   };
-  if (typeof d.output_text === "string" && d.output_text) return d.output_text;
+  if (typeof d.output_text === "string" && d.output_text.trim()) return d.output_text;
   for (const item of d.output ?? []) {
-    if (item.type !== "message") continue;
-    const part = item.content?.find((c) => c.type === "output_text" && c.text);
-    if (part?.text) return part.text;
+    if (item.type && item.type !== "message") continue;
+    const content = item.content;
+    if (typeof content === "string" && content.trim()) return content;
+    if (Array.isArray(content)) {
+      const part = content.find(
+        (c) =>
+          (c.type === "output_text" || c.type === "text" || !c.type) &&
+          typeof c.text === "string" &&
+          c.text,
+      );
+      if (part?.text) return part.text;
+    }
   }
   const chat = d.choices?.[0]?.message?.content;
-  if (chat) return chat;
+  if (typeof chat === "string" && chat.trim()) return chat;
+  if (Array.isArray(chat)) {
+    const part = chat.find((c) => typeof c.text === "string" && c.text);
+    if (part?.text) return part.text;
+  }
   throw new Error("xAI response had no output text");
 }
 
@@ -631,15 +648,15 @@ async function callXai(
       headers: {
         Authorization: `Bearer ${cfg.apiKey}`,
         "Content-Type": "application/json",
+        Accept: "application/json",
       },
       body: JSON.stringify({
         model: cfg.model,
         store: false,
+        // Responses API: system prompt via instructions (not a system input item).
+        instructions: SYSTEM_PROMPT,
         ...(effort ? { reasoning: { effort } } : {}),
-        input: [
-          { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: userPrompt },
-        ],
+        input: [{ role: "user", content: userPrompt }],
         text: {
           format: {
             type: "json_schema",
