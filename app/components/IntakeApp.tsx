@@ -119,11 +119,20 @@ const FOCUS_OPTIONS: Array<{ key: string; label: string }> = [
 function BulletList({
   items,
   ordered,
+  emptyLabel,
 }: {
   items: Array<string | { url: string; fetchedAt: string }>;
   ordered?: boolean;
+  emptyLabel?: string;
 }) {
   const Tag = ordered ? "ol" : "ul";
+  if (!items.length && emptyLabel) {
+    return (
+      <Tag>
+        <li>{emptyLabel}</li>
+      </Tag>
+    );
+  }
   return (
     <Tag>
       {items.map((item, i) => (
@@ -1035,10 +1044,17 @@ export function IntakeApp() {
                 </p>
                 <h3>Products / services</h3>
                 <BulletList items={brief.productsOrServices} />
-                <h3>Pain points</h3>
-                <BulletList items={brief.likelyPainPoints} />
-                <h3>Talking points</h3>
-                <BulletList items={brief.talkingPoints} ordered />
+                <h3>Pain points (hypotheses — ask, do not state as fact)</h3>
+                <BulletList
+                  items={brief.likelyPainPoints}
+                  emptyLabel="(none — do not invent)"
+                />
+                <h3>Talking points (hypotheses — ask, do not state as fact)</h3>
+                <BulletList
+                  items={brief.talkingPoints}
+                  ordered
+                  emptyLabel="(none — do not invent)"
+                />
                 <h3>Suggested offer</h3>
                 <p>{brief.suggestedOffer}</p>
                 <h3>Sources</h3>

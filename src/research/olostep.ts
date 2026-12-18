@@ -13,14 +13,6 @@ const LLM_SCHEMA = {
       type: "array",
       items: { type: "string" },
     },
-    likelyPainPoints: {
-      type: "array",
-      items: { type: "string" },
-    },
-    talkingPoints: {
-      type: "array",
-      items: { type: "string" },
-    },
     publicContacts: {
       type: "object",
       properties: {

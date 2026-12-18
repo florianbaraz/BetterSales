@@ -15,9 +15,15 @@ let lastMarkdown = "";
 let mazedConfig = null;
 let qaCanStart = false;
 
-function list(el, items) {
+function list(el, items, emptyLabel) {
   el.innerHTML = "";
-  for (const item of items) {
+  if (!items?.length && emptyLabel) {
+    const li = document.createElement("li");
+    li.textContent = emptyLabel;
+    el.appendChild(li);
+    return;
+  }
+  for (const item of items || []) {
     const li = document.createElement("li");
     if (typeof item === "string") {
       li.textContent = item;
@@ -52,6 +58,25 @@ function setCallButton(embedUrl, mcp = null) {
   callMcpBtn.disabled = !allow;
 }
 
+function hidePreviousResult() {
+  lastMarkdown = "";
+  qaCanStart = false;
+  results.hidden = true;
+  qaGateEl.hidden = true;
+  warningsEl.hidden = true;
+  warningsEl.innerHTML = "";
+  setCallButton(mazedConfig?.embedUrl || null, mazedConfig?.mcp || null);
+}
+
+function showResearchFailure(message) {
+  hidePreviousResult();
+  renderQaGate({
+    canStartMazed: false,
+    errors: [message],
+    warnings: [],
+  });
+}
+
 function renderQaGate(gate) {
   qaGateEl.hidden = false;
   qaCanStart = Boolean(gate?.canStartMazed);
@@ -81,8 +106,16 @@ function renderBrief(payload) {
   document.getElementById("seller-notes-out").textContent =
     brief.sellerNotes || "(none — seller_supplied notes optional)";
   list(document.getElementById("products"), brief.productsOrServices);
-  list(document.getElementById("pains"), brief.likelyPainPoints);
-  list(document.getElementById("talks"), brief.talkingPoints);
+  list(
+    document.getElementById("pains"),
+    brief.likelyPainPoints,
+    "(none — do not invent)",
+  );
+  list(
+    document.getElementById("talks"),
+    brief.talkingPoints,
+    "(none — do not invent)",
+  );
   list(document.getElementById("sources"), brief.sources);
 
   list(document.getElementById("compliance-card"), complianceCard || []);
@@ -131,9 +164,7 @@ form.addEventListener("submit", async (e) => {
     return;
   }
   statusEl.textContent = "Researching public pages…";
-  warningsEl.hidden = true;
-  copyBtn.disabled = true;
-  qaCanStart = false;
+  hidePreviousResult();
   const body = {
     url: document.getElementById("url").value.trim(),
     companyNameOverride: document.getElementById("companyName").value.trim() || undefined,
@@ -155,7 +186,9 @@ form.addEventListener("submit", async (e) => {
     renderBrief(data);
     statusEl.textContent = `Done via ${data.provider}`;
   } catch (err) {
-    statusEl.textContent = err instanceof Error ? err.message : String(err);
+    const message = err instanceof Error ? err.message : String(err);
+    showResearchFailure(message);
+    statusEl.textContent = message;
   }
 });
 

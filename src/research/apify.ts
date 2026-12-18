@@ -69,15 +69,8 @@ function heuristicFacts(
     productsOrServices: products.length
       ? products
       : ["Öffentliche Website-Inhalte (heuristisch)"],
-    likelyPainPoints: [
-      "Manuelle Recherche vor Sales-Gesprächen",
-      "Wenig kontextbezogene Erstansprache",
-    ],
-    talkingPoints: [
-      `Website von ${companyName} zeigt öffentliche Angebote`,
-      "Kurzer Discovery-Call anhand öffentlicher Fakten",
-      "Nächster Schritt: Termin oder E-Mail",
-    ],
+    likelyPainPoints: [],
+    talkingPoints: [],
     summary: blob.slice(0, 800) || `Crawl von ${host}`,
     markdownSnippet: blob.slice(0, 4000),
   };

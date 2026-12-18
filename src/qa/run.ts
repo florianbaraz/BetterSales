@@ -325,7 +325,9 @@ function requireMarkdownContract(brief: ProspectBrief, markdown: string): void {
   );
   if (brief.icp) assert.ok(markdown.includes(brief.icp));
   assert.equal(brief.talkingPoints.length <= 3, true);
-  assert.ok(brief.talkingPoints.length >= 1);
+  if (brief.talkingPoints.length === 0) {
+    assert.match(markdown, /\(none — do not invent\)/);
+  }
   for (const source of brief.sources) {
     assert.equal(assertPublicHttpUrl(source.url).protocol.startsWith("http"), true);
     assert.ok(markdown.includes(source.url), `markdown missing source ${source.url}`);
@@ -350,6 +352,8 @@ const checks: Check[] = [
       assert.ok(brief.sources.length >= 1);
       assert.ok(brief.complianceNotes.some((n) => /disclosure/i.test(n)));
       assert.ok(brief.complianceNotes.some((n) => /public http/i.test(n)));
+      assert.deepEqual(brief.likelyPainPoints, []);
+      assert.deepEqual(brief.talkingPoints, []);
     },
   },
   {
@@ -369,7 +373,7 @@ const checks: Check[] = [
       );
       const tooMany = {
         ...brief,
-        talkingPoints: [...brief.talkingPoints, "Vierter Punkt, der nicht erlaubt ist"],
+        talkingPoints: ["Eins", "Zwei", "Drei", "Vier"],
       };
       assert.equal(tooMany.talkingPoints.length, 4);
       assert.throws(() => ProspectBriefSchema.parse(tooMany));
@@ -402,7 +406,8 @@ const checks: Check[] = [
         sources,
         facts: {
           companyName: "QA GmbH",
-          summary: "Öffentliche Produktseite für Sensorik.",
+          summary:
+            "Öffentliche Produktseite für Sensorik. Kontakt anna@firma.at oder info@firma.at.",
           markdownSnippet: "ROHTEXT-MARKER langer Seitenausschnitt der nicht in die Summary darf.",
           impressumHints: "Impressum-Rohtext",
           productsOrServices: ["Sensorik"],
@@ -413,12 +418,20 @@ const checks: Check[] = [
         researchProvider: "manual",
       });
       assert.deepEqual(brief.talkingPoints, ["Eins", "Zwei", "Drei"]);
-      assert.equal(brief.summary, "Öffentliche Produktseite für Sensorik.");
+      assert.equal(
+        brief.summary,
+        "Öffentliche Produktseite für Sensorik. Kontakt [redacted-email] oder info@firma.at.",
+      );
+      assert.equal(brief.summary.includes("anna@firma.at"), false);
       assert.equal(brief.summary.includes("ROHTEXT-MARKER"), false);
       assert.equal(brief.summary.includes("Impressum-Rohtext"), false);
       assert.equal(brief.sources.length, 2);
       assert.equal(brief.domain, "qa.example.at");
-      assert.ok(brief.likelyPainPoints.length >= 1);
+      assert.deepEqual(brief.likelyPainPoints, []);
+      assert.match(
+        briefToMazedMarkdown(brief),
+        /hypotheses — ask, do not state as fact/,
+      );
       for (const note of defaultComplianceNotes()) {
         assert.ok(brief.complianceNotes.includes(note));
       }
@@ -527,9 +540,44 @@ const checks: Check[] = [
           assert.match(msg, /Live company research failed/);
           assert.match(msg, /explicitly opted in/i);
           assert.ok(msg.includes(requested));
+          assert.equal(msg.includes("Beispiel"), false);
           return true;
         },
       );
+    },
+  },
+  {
+    name: "provider error bodies stay out of warnings and the live feed",
+    async run() {
+      process.env.OLOSTEP_API_KEY = "qa-not-a-real-key";
+      process.env.APIFY_TOKEN = "qa-not-a-real-token";
+      const fenced = globalThis.fetch;
+      globalThis.fetch = (async () =>
+        new Response("SECRET_PROVIDER_BODY", { status: 500 })) as typeof fetch;
+      const leaked: string[] = [];
+      try {
+        await assert.rejects(
+          () =>
+            researchCompany({
+              url: "https://requested.example.at/team",
+              onProgress: (event) => {
+                const text = JSON.stringify(event);
+                if (text.includes("SECRET_PROVIDER_BODY")) leaked.push(text);
+              },
+            }),
+          (err: unknown) => {
+            const message = err instanceof Error ? err.message : String(err);
+            assert.equal(message.includes("SECRET_PROVIDER_BODY"), false);
+            assert.match(message, /Live company research failed/);
+            return true;
+          },
+        );
+      } finally {
+        globalThis.fetch = fenced;
+        delete process.env.OLOSTEP_API_KEY;
+        delete process.env.APIFY_TOKEN;
+      }
+      assert.deepEqual(leaked, []);
     },
   },
   {
@@ -556,7 +604,7 @@ const checks: Check[] = [
     },
   },
   {
-    name: "QA gate passes fixture and blocks empty talking points",
+    name: "QA gate passes fixture and allows empty talking points",
     async run() {
       const brief = ProspectBriefSchema.parse(
         JSON.parse(await readFile(FIXTURE_PATH, "utf8")),
@@ -567,13 +615,15 @@ const checks: Check[] = [
       assert.equal(pass.ok, true);
       assert.equal(pass.canStartMazed, true);
 
-      const blocked = evaluateBriefQaGate(
+      const emptyTalking = evaluateBriefQaGate(
         { ...brief, talkingPoints: [] },
         { publicOnlyAcknowledged: true },
       );
-      assert.equal(blocked.ok, false);
-      assert.equal(blocked.canStartMazed, false);
-      assert.ok(blocked.errors.some((e) => /talking point/i.test(e)));
+      assert.equal(emptyTalking.ok, true);
+      assert.equal(emptyTalking.canStartMazed, true);
+      assert.ok(
+        emptyTalking.warnings.some((w) => /talking point/i.test(w)),
+      );
 
       const noAck = evaluateBriefQaGate(brief, {
         publicOnlyAcknowledged: false,

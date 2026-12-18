@@ -291,9 +291,14 @@ export async function researchPersonPages(
         emitProgress(onProgress, { type: "url", step: "fetch_ok", url: doc.url, provider: "github-api", reason: doc.label });
       }
     } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
-      warnings.push(`${p.label}: ${reason}`);
-      emitProgress(onProgress, { type: "url", step: "fetch_fail", url: p.url, reason });
+      console.error(`Person source failed: ${p.label}`, err);
+      warnings.push(`${p.label}: fetch failed`);
+      emitProgress(onProgress, {
+        type: "url",
+        step: "fetch_fail",
+        url: p.url,
+        reason: "Fetch failed",
+      });
     } finally {
       pending -= 1;
     }

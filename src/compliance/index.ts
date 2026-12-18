@@ -53,6 +53,24 @@ export function stripPersonalPhones(text: string): string {
   return text.replace(MOBILE_AT, "[redacted-mobile]");
 }
 
+const EMAIL_IN_TEXT = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi;
+
+/** Replace personal inboxes inside free text. Generic inboxes stay. */
+export function redactPersonalEmailsInText(text: string): {
+  text: string;
+  redacted: boolean;
+} {
+  let redacted = false;
+  const next = text.replace(EMAIL_IN_TEXT, (email) => {
+    if (stripPersonalEmails([email]).length === 0) {
+      redacted = true;
+      return "[redacted-email]";
+    }
+    return email;
+  });
+  return { text: next, redacted };
+}
+
 export function sanitizeContactHints(input: {
   emails?: string[];
   phones?: string[];
@@ -69,9 +87,12 @@ export function sanitizeContactHints(input: {
   });
   MOBILE_AT.lastIndex = 0;
   let text = input.text ?? "";
-  const before = text;
+  const beforePhones = text;
   text = stripPersonalPhones(text);
-  if (text !== before) notes.push("Redacted mobile-looking numbers in text");
+  if (text !== beforePhones) notes.push("Redacted mobile-looking numbers in text");
+  const emailClean = redactPersonalEmailsInText(text);
+  text = emailClean.text;
+  if (emailClean.redacted) notes.push("Redacted personal emails in text");
   return { emails, phones, text, notes };
 }
 

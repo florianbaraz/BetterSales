@@ -26,6 +26,11 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const COMPANY_FIXTURE = "sample-brief.json";
 const PERSON_FIXTURE = "sample-person-brief.json";
 
+function publicScraperFailure(provider: "Olostep" | "Apify", err: unknown): string {
+  console.error(`${provider} research failed`, err);
+  return `${provider} failed`;
+}
+
 /** Resolve fixtures for local, dist/, and Vercel serverless (cwd + traced copy). */
 async function resolveFixturePath(filename: string): Promise<string> {
   const candidates = [
@@ -316,15 +321,14 @@ export async function researchCompany(input: {
         rawPreview: result.markdownPreview,
       });
     } catch (err) {
-      warnings.push(
-        `Olostep failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      const reason = publicScraperFailure("Olostep", err);
+      warnings.push(reason);
       emitProgress(onProgress, {
         type: "url",
         step: "fetch_fail",
         url: startUrl,
         provider: "olostep",
-        reason: err instanceof Error ? err.message : String(err),
+        reason,
       });
     }
   } else {
@@ -363,15 +367,14 @@ export async function researchCompany(input: {
         rawPreview: result.markdownPreview,
       });
     } catch (err) {
-      warnings.push(
-        `Apify failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      const reason = publicScraperFailure("Apify", err);
+      warnings.push(reason);
       emitProgress(onProgress, {
         type: "url",
         step: "fetch_fail",
         url: startUrl,
         provider: "apify",
-        reason: err instanceof Error ? err.message : String(err),
+        reason,
       });
     }
   } else {
@@ -384,6 +387,7 @@ export async function researchCompany(input: {
 
   const detail = warnings.length ? ` (${warnings.join("; ")})` : "";
   const message = `Live company research failed for ${startUrl}${detail}. Fixture is only used when explicitly opted in (UI checkbox or USE_FIXTURE=true|1).`;
+  console.error("Company live research unavailable", { startUrl, warnings });
   emitProgress(onProgress, {
     type: "status",
     step: "live_failed",

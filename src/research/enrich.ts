@@ -663,7 +663,8 @@ export async function enrichPerson(input: {
       const raw = await callXai(buildUserPrompt(input));
       result = guardEnrichment(raw, { ...ctx, provider: "xai", model: cfg.model });
     } catch (err) {
-      const msg = `xAI enrichment failed (${err instanceof Error ? err.message : String(err)}) — using keyword heuristic`;
+      console.error("xAI enrichment failed", err);
+      const msg = "xAI enrichment failed — using keyword heuristic";
       fallbackWarnings.push(msg);
       emitProgress(onProgress, { type: "warning", message: msg });
       result = guardEnrichment(heuristicEnrichment(docs, input.leadName, input.leadEmail), {
