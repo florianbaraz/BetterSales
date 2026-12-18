@@ -36,25 +36,8 @@ function domainFromUrl(url: string): string {
   }
 }
 
-function takeTalkingPoints(
-  facts: RawCompanyFacts,
-  offer: string,
-): string[] {
-  const fromFacts = (facts.talkingPoints ?? []).filter(Boolean).slice(0, 3);
-  if (fromFacts.length >= 3) return fromFacts;
-  const products = facts.productsOrServices ?? [];
-  const pains = facts.likelyPainPoints ?? [];
-  const filled = [...fromFacts];
-  if (filled.length < 3 && products[0]) {
-    filled.push(`Bezug zu Angebot/Produkt: ${products[0]}`);
-  }
-  if (filled.length < 3 && pains[0]) {
-    filled.push(`Mögliches Schmerzbild: ${pains[0]}`);
-  }
-  if (filled.length < 3) {
-    filled.push(`Passung zu unserem Angebot: ${offer}`);
-  }
-  return filled.slice(0, 3);
+function takeTalkingPoints(facts: RawCompanyFacts): string[] {
+  return (facts.talkingPoints ?? []).filter(Boolean).slice(0, 3);
 }
 
 export function buildProspectBrief(input: {
@@ -78,13 +61,7 @@ export function buildProspectBrief(input: {
     "Unknown company";
 
   const products = (facts.productsOrServices ?? []).filter(Boolean);
-  const pains =
-    (facts.likelyPainPoints ?? []).filter(Boolean).length > 0
-      ? (facts.likelyPainPoints ?? []).filter(Boolean)
-      : [
-          "Unklare digitale Lead-Qualifizierung",
-          "Zeitaufwand für manuelle Prospect-Recherche",
-        ];
+  const pains = (facts.likelyPainPoints ?? []).filter(Boolean);
 
   const summarySource =
     facts.summary?.trim() ||
@@ -104,7 +81,7 @@ export function buildProspectBrief(input: {
       ? products
       : ["Siehe öffentliche Website (Details unklar)"],
     likelyPainPoints: pains.slice(0, 5),
-    talkingPoints: takeTalkingPoints(facts, offerParams.offer),
+    talkingPoints: takeTalkingPoints(facts),
     suggestedOffer,
     complianceNotes: [
       ...defaultComplianceNotes(),
@@ -149,13 +126,7 @@ export function buildPersonBrief(input: {
     leadName;
 
   const products = (facts.productsOrServices ?? []).filter(Boolean);
-  const pains =
-    (facts.likelyPainPoints ?? []).filter(Boolean).length > 0
-      ? (facts.likelyPainPoints ?? []).filter(Boolean)
-      : [
-          "Manuelle Vorbereitung vor personalisierten Sales-Calls",
-          "Wenig öffentliche Signale strukturiert nutzbar",
-        ];
+  const pains = (facts.likelyPainPoints ?? []).filter(Boolean);
 
   const summarySource =
     facts.summary?.trim() ||
@@ -172,17 +143,14 @@ export function buildPersonBrief(input: {
         `${s.label}: ${s.value} [${s.confidence} confidence — treat as hypothesis]`,
     );
 
-  const talkingPoints = takeTalkingPoints(
-    {
-      ...facts,
-      talkingPoints: [
-        ...(facts.talkingPoints ?? []),
-        ...talkingFromSignals,
-        `Consent on file for ${leadName}; adapt pitch if budget constraints appear mid-call`,
-      ].slice(0, 3),
-    },
-    offerParams.offer,
-  );
+  const talkingPoints = takeTalkingPoints({
+    ...facts,
+    talkingPoints: [
+      ...talkingFromSignals,
+      `Consent on file for ${leadName}; adapt pitch if budget constraints appear mid-call`,
+      ...(facts.talkingPoints ?? []),
+    ],
+  });
 
   const brief: ProspectBrief = {
     companyName: displayName,
@@ -273,11 +241,15 @@ export function briefToMazedMarkdown(brief: ProspectBrief): string {
     "## Products / services",
     ...brief.productsOrServices.map((p) => `- ${p}`),
     "",
-    "## Likely pain points",
-    ...brief.likelyPainPoints.map((p) => `- ${p}`),
+    "## Likely pain points (hypotheses — ask, do not state as fact)",
+    ...(brief.likelyPainPoints.length
+      ? brief.likelyPainPoints.map((p) => `- ${p}`)
+      : ["- (none — do not invent)"]),
     "",
-    "## Talking points (max 3)",
-    ...brief.talkingPoints.map((p, i) => `${i + 1}. ${p}`),
+    "## Talking points (hypotheses — ask, do not state as fact)",
+    ...(brief.talkingPoints.length
+      ? brief.talkingPoints.map((p, i) => `${i + 1}. ${p}`)
+      : ["- (none — do not invent)"]),
     "",
     "## Suggested offer (BetterSales self-sell, personalized)",
     brief.suggestedOffer,
@@ -298,7 +270,7 @@ export function briefToMazedMarkdown(brief: ProspectBrief): string {
     "---",
     isPerson
       ? `Instructions for Mazed agent: Adaptive sales with BetterSales self-sell OR offer fit for this consented lead. Use personSignals only as low-confidence hypotheses. Listen mid-call for budget/constraint language — if they cannot afford a vacation (or similar), do NOT pitch expensive vacations. Never invent income, registry numbers, or personal data beyond this brief. Start with AI disclosure (${brief.language === "en" ? "EN" : "DE"}). Video session. No cold-dial of scraped numbers; mobiles redacted.`
-      : `Instructions for Mazed agent: Sell BetterSales itself to this prospect (sales-call businesses). Personalize with facts from this brief only. If unknown, say you don't know. Never invent registry numbers, pricing, or personal emails. Start with AI disclosure (${brief.language === "en" ? "EN" : "DE"}). Video session. No cold-dial of scraped numbers.`,
+      : `Instructions for Mazed agent: Sell BetterSales itself to this prospect (sales-call businesses). Speak summary, products, and sources as the only factual material. Pain points and talking points are hypotheses: ask them as questions, never state them as facts. If unknown, say you don't know. Never invent registry numbers, pricing, or personal emails. Start with AI disclosure (${brief.language === "en" ? "EN" : "DE"}). Video session. No cold-dial of scraped numbers.`,
   ];
   return lines.filter((l) => l !== null).join("\n");
 }

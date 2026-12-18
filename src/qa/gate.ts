@@ -49,8 +49,10 @@ export function evaluateBriefQaGate(
     }
   }
 
-  if (b.talkingPoints.length < 1) {
-    errors.push("Need at least one talking point");
+  if (b.talkingPoints.length === 0) {
+    warnings.push(
+      "No talking points — speak summary, products, and sources only",
+    );
   }
   if (b.talkingPoints.length > 3) {
     errors.push("At most 3 talking points allowed");

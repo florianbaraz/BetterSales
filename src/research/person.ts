@@ -341,8 +341,9 @@ async function scrapePersonUrl(
         step: "fetch_fail",
         url,
         provider: "olostep",
-        reason: err instanceof Error ? err.message : String(err),
+        reason: "Olostep failed",
       });
+      console.error("Olostep person research failed", err);
       if (hasApifyToken()) {
         emitProgress(onProgress, {
           type: "status",
@@ -388,8 +389,9 @@ async function scrapePersonUrl(
         step: "fetch_fail",
         url,
         provider: "apify",
-        reason: err instanceof Error ? err.message : String(err),
+        reason: "Apify failed",
       });
+      console.error("Apify person research failed", err);
       return null;
     }
   }

@@ -29,6 +29,11 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const COMPANY_FIXTURE = "sample-brief.json";
 const PERSON_FIXTURE = "sample-person-brief.json";
 
+function publicScraperFailure(provider: "Olostep" | "Apify", err: unknown): string {
+  console.error(`${provider} research failed`, err);
+  return `${provider} failed`;
+}
+
 /** Resolve fixtures for local, dist/, and Vercel serverless (cwd + traced copy). */
 async function resolveFixturePath(filename: string): Promise<string> {
   const candidates = [
@@ -293,15 +298,14 @@ export async function researchCompany(input: {
         rawPreview: result.markdownPreview,
       });
     } catch (err) {
-      warnings.push(
-        `Olostep failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      const reason = publicScraperFailure("Olostep", err);
+      warnings.push(reason);
       emitProgress(onProgress, {
         type: "url",
         step: "fetch_fail",
         url: startUrl,
         provider: "olostep",
-        reason: err instanceof Error ? err.message : String(err),
+        reason,
       });
     }
   } else {
@@ -340,15 +344,14 @@ export async function researchCompany(input: {
         rawPreview: result.markdownPreview,
       });
     } catch (err) {
-      warnings.push(
-        `Apify failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      const reason = publicScraperFailure("Apify", err);
+      warnings.push(reason);
       emitProgress(onProgress, {
         type: "url",
         step: "fetch_fail",
         url: startUrl,
         provider: "apify",
-        reason: err instanceof Error ? err.message : String(err),
+        reason,
       });
     }
   } else {
@@ -359,23 +362,13 @@ export async function researchCompany(input: {
     });
   }
 
-  warnings.push("Falling back to offline fixture brief");
+  warnings.push("Live research unavailable — no company brief created");
   emitProgress(onProgress, {
-    type: "status",
-    step: "fixture_fallback",
-    message: "Falling back to offline company fixture brief",
+    type: "warning",
+    message: "Live research unavailable. No brief was created.",
   });
-  const brief = await loadFixtureBrief(offerParams);
-  // Keep the user's URL as an extra source note for demo honesty
-  brief.sources = [
-    {
-      url: startUrl,
-      fetchedAt: new Date().toISOString(),
-    },
-    ...brief.sources,
-  ];
-  brief.summary = `[Offline fixture — live scrape unavailable] Requested: ${startUrl}. ${brief.summary}`;
-  return finish({ brief, provider: "fixture", warnings });
+  console.error("Company live research unavailable", { startUrl, warnings });
+  throw new Error("Live research unavailable. No brief was created.");
 }
 
 export async function researchLead(input: {
