@@ -53,7 +53,7 @@ Company mode: switch to **Company URL**, same copy → Mazed path.
 | `MAZED_AGENT_ID` | Deployed agent id (`prj_…`) | MCP session mint |
 | `MAZED_KB_ID` | Optional KB for mid-call constraint text | Session bind hints |
 | `OFFER` / `ICP` | Defaults: BetterSales self-sell + sales-call businesses | Optional |
-| `USE_FIXTURE` | Force offline fixtures | Offline demos |
+| `USE_FIXTURE` | Offline fixtures **only** when `true`/`1` (or Intake checkbox). Live scrape never falls back to fixture silently | Offline demos |
 
 Never commit `.env` or real API keys. Public GitHub repo.
 

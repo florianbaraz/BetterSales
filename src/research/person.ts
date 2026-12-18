@@ -487,7 +487,7 @@ export async function researchPersonPages(
 
   if (!sources.length) {
     warnings.push(
-      "Live person scrape unavailable — using offline person fixture path",
+      "Live person scrape unavailable — no public pages fetched",
     );
     emitProgress(onProgress, {
       type: "warning",

@@ -3,8 +3,8 @@
  *
  * Checks the contracts that can be proven without live research or Mazed:
  * fixture ↔ ProspectBrief schema ↔ Mazed markdown, offer/ICP overrides,
- * public http(s) URLs, personal-email and AT-mobile redaction, and the
- * no-key fixture fallback (requested URL kept, offline marker visible).
+ * public http(s) URLs, personal-email and AT-mobile redaction, and that
+ * live scrape misses error out (fixture only when forceFixture / USE_FIXTURE).
  *
  * Any fetch during this process fails the run.
  */
@@ -293,23 +293,24 @@ const checks: Check[] = [
     },
   },
   {
-    name: "missing keys fall back without hiding the requested URL",
+    name: "missing keys fail live without silent fixture fallback",
     async run() {
       const requested = "https://requested.example.at/team";
-      const result = await researchCompany({
-        url: requested,
-        offer: "Fallback offer",
-        icp: "Fallback icp",
-      });
-      assert.equal(result.provider, "fixture");
-      assert.ok(result.warnings.some((w) => /OLOSTEP_API_KEY missing/.test(w)));
-      assert.ok(result.warnings.some((w) => /APIFY_TOKEN missing/.test(w)));
-      assert.ok(result.warnings.some((w) => /offline fixture/i.test(w)));
-      assert.match(result.brief.summary, /Offline fixture/);
-      assert.ok(result.brief.summary.includes(requested));
-      assert.equal(result.brief.sources[0]?.url, new URL(requested).toString());
-      assert.equal(result.brief.icp, "Fallback icp");
-      requireMarkdownContract(result.brief, briefToMazedMarkdown(result.brief));
+      await assert.rejects(
+        () =>
+          researchCompany({
+            url: requested,
+            offer: "Fallback offer",
+            icp: "Fallback icp",
+          }),
+        (err: unknown) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          assert.match(msg, /Live company research failed/);
+          assert.match(msg, /explicitly opted in/i);
+          assert.ok(msg.includes(requested));
+          return true;
+        },
+      );
     },
   },
   {
@@ -572,24 +573,27 @@ const checks: Check[] = [
     },
   },
   {
-    name: "live-path scrape miss falls back without tulimoa for typed lead",
+    name: "live-path scrape miss fails without silent fixture",
     async run() {
-      // Keys cleared + network fenced by QA harness → scrape fails → fixture path
-      const result = await researchLead({
-        leadName: "Grace Hopper",
-        leadEmail: "grace@navy.example",
-        consentGranted: true,
-        forceFixture: false,
-      });
-      assert.equal(result.provider, "fixture");
-      assert.equal(result.brief.leadName, "Grace Hopper");
-      assert.equal(result.brief.domain, "navy.example");
-      assert.equal(result.brief.companyName, "Grace Hopper");
-      assert.equal(
-        result.brief.sources.some((s) => /tulimoa/i.test(s.url)),
-        false,
+      // Keys cleared + network fenced by QA harness → scrape fails → error (no fixture)
+      await assert.rejects(
+        () =>
+          researchLead({
+            leadName: "Grace Hopper",
+            leadEmail: "grace@navy.example",
+            consentGranted: true,
+            forceFixture: false,
+          }),
+        (err: unknown) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          assert.match(msg, /Live person research failed/);
+          assert.match(msg, /Grace Hopper/);
+          assert.match(msg, /grace@navy\.example/);
+          assert.match(msg, /explicitly opted in/i);
+          assert.equal(/tulimoa/i.test(msg), false);
+          return true;
+        },
       );
-      assert.ok(result.warnings.some((w) => /offline person fixture/i.test(w)));
     },
   },
   {

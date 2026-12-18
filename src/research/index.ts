@@ -359,23 +359,14 @@ export async function researchCompany(input: {
     });
   }
 
-  warnings.push("Falling back to offline fixture brief");
+  const detail = warnings.length ? ` (${warnings.join("; ")})` : "";
+  const message = `Live company research failed for ${startUrl}${detail}. Fixture is only used when explicitly opted in (UI checkbox or USE_FIXTURE=true|1).`;
   emitProgress(onProgress, {
     type: "status",
-    step: "fixture_fallback",
-    message: "Falling back to offline company fixture brief",
+    step: "live_failed",
+    message,
   });
-  const brief = await loadFixtureBrief(offerParams);
-  // Keep the user's URL as an extra source note for demo honesty
-  brief.sources = [
-    {
-      url: startUrl,
-      fetchedAt: new Date().toISOString(),
-    },
-    ...brief.sources,
-  ];
-  brief.summary = `[Offline fixture — live scrape unavailable] Requested: ${startUrl}. ${brief.summary}`;
-  return finish({ brief, provider: "fixture", warnings });
+  throw new Error(message);
 }
 
 export async function researchLead(input: {
@@ -502,30 +493,16 @@ export async function researchLead(input: {
   });
 
   if (!scraped.sources.length) {
+    const detail = scraped.warnings.length
+      ? ` (${scraped.warnings.join("; ")})`
+      : "";
+    const message = `Live person research failed for ${leadName} <${leadEmail}>${detail}. Fixture is only used when explicitly opted in (UI checkbox or USE_FIXTURE=true|1).`;
     emitProgress(onProgress, {
       type: "status",
-      step: "fixture_fallback",
-      message: "Falling back to offline person fixture brief",
+      step: "live_failed",
+      message,
     });
-    const brief = await loadPersonFixtureBrief({
-      leadName,
-      leadEmail,
-      consent,
-      focus,
-      offerParams,
-    });
-    brief.summary = `[Offline person fixture — live scrape limited] Lead: ${leadName}. ${brief.summary}`;
-    for (const s of brief.personSignals ?? []) {
-      emitProgress(onProgress, { type: "signal", signal: s });
-    }
-    return finish({
-      brief,
-      provider: "fixture",
-      warnings: [
-        ...scraped.warnings,
-        "Falling back to offline person fixture brief",
-      ],
-    });
+    throw new Error(message);
   }
 
   emitProgress(onProgress, {
