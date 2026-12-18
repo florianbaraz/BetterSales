@@ -4,6 +4,7 @@ const warningsEl = document.getElementById("warnings");
 const results = document.getElementById("results");
 const copyBtn = document.getElementById("copy-md");
 const callLink = document.getElementById("call-link");
+const callMcpBtn = document.getElementById("call-mcp");
 const callMissing = document.getElementById("call-missing");
 
 let lastMarkdown = "";
@@ -27,10 +28,12 @@ function list(el, items, ordered = false) {
   }
 }
 
-function setCallButton(embedUrl) {
+function setCallButton(embedUrl, mcp = null) {
   const hasEmbed = Boolean(embedUrl && embedUrl !== "#");
+  const canMcp = Boolean(mcp?.canStartSession);
   callLink.hidden = !hasEmbed;
-  callMissing.hidden = hasEmbed;
+  callMcpBtn.hidden = hasEmbed || !canMcp;
+  callMissing.hidden = hasEmbed || canMcp;
   if (hasEmbed) {
     callLink.href = embedUrl;
   } else {
@@ -61,7 +64,7 @@ function renderBrief(payload) {
   document.getElementById("disclosure").textContent =
     mazed?.disclosureDe || "";
 
-  setCallButton(mazed?.embedUrl || null);
+  setCallButton(mazed?.embedUrl || null, mazed?.mcp || null);
 
   warningsEl.innerHTML = "";
   if (warnings?.length) {
@@ -83,8 +86,13 @@ async function bootstrap() {
     document.getElementById("offer").value = "";
     document.getElementById("icp").value = "";
     mazedConfig = mazed;
-    setCallButton(mazed.embedUrl);
-    statusEl.textContent = `Ready · Olostep ${health.olostep ? "✓" : "—"} · Apify ${health.apify ? "✓" : "—"} · Mazed embed ${health.mazedEmbed ? "✓" : "—"}`;
+    setCallButton(mazed.embedUrl, mazed.mcp);
+    const mcpBit = health.mazedMcp
+      ? health.mazedAgent
+        ? "MCP✓"
+        : "MCP(no agent)"
+      : "MCP—";
+    statusEl.textContent = `Ready · Olostep ${health.olostep ? "✓" : "—"} · Apify ${health.apify ? "✓" : "—"} · Mazed embed ${health.mazedEmbed ? "✓" : "—"} · ${mcpBit}`;
   } catch {
     statusEl.textContent = "Server unreachable";
   }
@@ -123,6 +131,27 @@ copyBtn.addEventListener("click", async () => {
     statusEl.textContent = "Brief markdown copied — paste into Mazed KB";
   } catch {
     statusEl.textContent = "Clipboard failed — select markdown from API /api/brief/last";
+  }
+});
+
+callMcpBtn.addEventListener("click", async () => {
+  statusEl.textContent = "Starting Mazed session via MCP…";
+  callMcpBtn.disabled = true;
+  try {
+    const res = await fetch("/api/mazed/session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    if (!data.joinUrl) throw new Error("No joinUrl from Mazed MCP");
+    window.open(data.joinUrl, "_blank", "noopener");
+    statusEl.textContent = "Mazed session opened — join URL is per-call (not a static embed)";
+  } catch (err) {
+    statusEl.textContent = err instanceof Error ? err.message : String(err);
+  } finally {
+    callMcpBtn.disabled = false;
   }
 });
 

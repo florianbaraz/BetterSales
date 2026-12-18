@@ -36,12 +36,23 @@ npm run research -- https://example.at --fixture
 | --- | --- |
 | `OLOSTEP_API_KEY` | Preferred research (LLM extract scrape) |
 | `APIFY_TOKEN` | Fallback Website Content Crawler (≤5 pages, depth 1) |
-| `MAZED_EMBED_URL` | Share/embed URL from Mazed deploy UI (no invented API) |
+| `MAZED_EMBED_URL` | Optional static share/embed URL from Mazed UI |
+| `MAZED_MCP_TOKEN` | Bearer token for Mazed MCP (local `.env` only) |
+| `MAZED_MCP_URL` | MCP endpoint (default `https://mcp.mazed.ai/mcp`) |
+| `MAZED_AGENT_ID` | Deployed agent id (`prj_…`) for MCP session join URLs |
 | `OFFER` / `ICP` | Parameterized offer + ICP defaults |
 | `USE_FIXTURE` | Force offline `fixtures/sample-brief.json` |
 | `PORT` / `HOST` | Server bind (default `3847` / `0.0.0.0`) |
 
 See `.env.example`. Never commit secrets.
+
+## Mazed MCP
+
+Mazed exposes a **streamable-HTTP** MCP server at `https://mcp.mazed.ai/mcp`. Put the Bearer token in `.env` as `MAZED_MCP_TOKEN` (and optionally `MAZED_MCP_URL`). Never commit the token.
+
+With MCP you can list/create/update/deploy agents and start a web/video session that returns a **per-call join URL** (`POST /api/mazed/session` when `MAZED_AGENT_ID` is set). There is still **no MCP tool to write knowledge-base documents** — paste the prospect brief from the demo UI into the Mazed KB before the call.
+
+In Cursor: add an MCP server pointing at that URL with Bearer auth from `MAZED_MCP_TOKEN`, then use Mazed tools from the agent chat (same tools BetterSales calls via `src/mazed/mcp.ts`).
 
 ## Demo flow
 
@@ -57,19 +68,19 @@ See `.env.example`. Never commit secrets.
 | `src/research/` | Olostep → Apify → fixture orchestrator |
 | `src/brief/` | Normalize `ProspectBrief` + Mazed markdown |
 | `src/compliance/` | Public-URL checks, strip personal contacts, DE disclosure |
-| `src/mazed/` | Canvas checklist + human steps (no fake Mazed APIs) |
+| `src/mazed/` | Canvas checklist + Mazed MCP client (`mcp.ts`) |
 | `src/demo/public/` | One-page demo UI |
 | `fixtures/sample-brief.json` | Offline brief |
 
-## Human Mazed steps (required)
+## Human Mazed steps
 
-Mazed has **no verified public REST** for KB push (docs empty as of demo day). Build the agent in **Agent Canvas**:
+**Canvas deploy can be automated** via Mazed MCP (`mazed_update_agent` + `mazed_deploy_agent`). KB content and a static embed link still need a human when you want them:
 
-1. Create agent → Canvas.
-2. Greeting node: paste DE disclosure from UI / `GET /api/mazed` (`disclosureDe`).
-3. Linear flow: disclose → continue? → discovery → map offer from KB → objection → CTA → human handoff.
-4. Upload/replace KB doc `prospect-brief-{company}` with copied markdown before each company.
-5. Deploy **web embed** (Voice+Video preferred; Voice fallback). Copy URL into `MAZED_EMBED_URL`.
+1. Create/configure agent in Canvas **or** via MCP (needs a video/widget trigger + conversation + end).
+2. Greeting / instructions: DE disclosure from UI / `GET /api/mazed` (`disclosureDe`) must be first utterance.
+3. Upload/replace KB doc `prospect-brief-{company}` with copied markdown before each company (**MCP cannot write KB**).
+4. Deploy (Canvas UI or MCP). Prefer Voice+Video.
+5. Either set `MAZED_EMBED_URL` to a static share link, **or** set `MAZED_AGENT_ID` + `MAZED_MCP_TOKEN` and use **Start Mazed call (MCP)** / `POST /api/mazed/session`.
 6. Instruction: only use brief facts; never invent registry numbers or personal emails.
 
 ## API
@@ -77,7 +88,9 @@ Mazed has **no verified public REST** for KB push (docs empty as of demo day). B
 - `GET /api/health` — key presence + default offer/ICP  
 - `POST /api/research` — `{ url, offer?, icp?, forceFixture? }`  
 - `GET /api/brief/last` — last stored brief + markdown  
-- `GET /api/mazed` — checklist, disclosure, embed URL  
+- `GET /api/mazed` — checklist, disclosure, embed URL, MCP flags  
+- `GET /api/mazed/mcp` — MCP tool names + agents (needs `MAZED_MCP_TOKEN`)  
+- `POST /api/mazed/session` — mint per-session join URL (needs MCP + `MAZED_AGENT_ID`)  
 - `POST /api/brief/manual` — paste a full `ProspectBrief` if scrape fails  
 
 ## Compliance (demo)
