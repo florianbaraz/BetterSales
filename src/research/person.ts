@@ -285,11 +285,25 @@ async function scrapePersonUrl(
     return null;
   }
 
-  emitProgress(onProgress, { type: "url", step: "fetch_start", url });
+  emitProgress(onProgress, {
+    type: "url",
+    step: "fetch_start",
+    url,
+    provider: hasOlostepKey() ? "olostep" : hasApifyToken() ? "apify" : undefined,
+  });
+  emitProgress(onProgress, {
+    type: "status",
+    step: "scrape_url",
+    message: `Scraping public page · ${url}`,
+  });
 
   if (hasOlostepKey()) {
     try {
-      const result = await scrapeWithOlostep(url, process.env.OLOSTEP_API_KEY!);
+      const result = await scrapeWithOlostep(
+        url,
+        process.env.OLOSTEP_API_KEY!,
+        onProgress,
+      );
       const base = result.facts as PersonPageFacts;
       const enriched = {
         ...factsFromMarkdown(
@@ -329,6 +343,13 @@ async function scrapePersonUrl(
         provider: "olostep",
         reason: err instanceof Error ? err.message : String(err),
       });
+      if (hasApifyToken()) {
+        emitProgress(onProgress, {
+          type: "status",
+          step: "apify_fallback",
+          message: `Olostep missed — trying Apify for ${url}`,
+        });
+      }
     }
   }
 
@@ -336,15 +357,21 @@ async function scrapePersonUrl(
     try {
       emitProgress(onProgress, {
         type: "status",
-        step: "apify_fallback",
+        step: "apify_crawl",
         message: `Apify public-site crawl (not LinkedIn) for ${url}`,
       });
-      const result = await crawlWithApify(url, process.env.APIFY_TOKEN!);
+      const result = await crawlWithApify(
+        url,
+        process.env.APIFY_TOKEN!,
+        onProgress,
+      );
+      // crawlWithApify already emits per-page fetch_ok; keep seed URL summary
       emitProgress(onProgress, {
         type: "url",
         step: "fetch_ok",
         url,
         provider: "apify",
+        reason: "seed_url",
       });
       return {
         facts: {

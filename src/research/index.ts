@@ -226,9 +226,11 @@ export async function researchCompany(input: {
   companyNameOverride?: string;
   language?: "de" | "en";
   sellerNotes?: string;
+  onProgress?: ResearchProgressSink;
 }): Promise<ResearchResult> {
   const offerParams = getOfferParams({ offer: input.offer, icp: input.icp });
   const warnings: string[] = [];
+  const onProgress = input.onProgress;
 
   const finish = (result: ResearchResult): ResearchResult => ({
     ...result,
@@ -242,6 +244,11 @@ export async function researchCompany(input: {
   });
 
   if (isExplicitUseFixture(input.forceFixture)) {
+    emitProgress(onProgress, {
+      type: "status",
+      step: "fixture",
+      message: "Using offline company fixture (no live scrape)",
+    });
     const brief = await loadFixtureBrief(offerParams);
     return finish({
       brief,
@@ -255,10 +262,23 @@ export async function researchCompany(input: {
 
   if (hasOlostepKey()) {
     try {
+      emitProgress(onProgress, {
+        type: "url",
+        step: "fetch_start",
+        url: startUrl,
+        provider: "olostep",
+      });
       const result = await scrapeWithOlostep(
         startUrl,
         process.env.OLOSTEP_API_KEY!,
+        onProgress,
       );
+      emitProgress(onProgress, {
+        type: "url",
+        step: "fetch_ok",
+        url: startUrl,
+        provider: "olostep",
+      });
       const brief = buildProspectBrief({
         startUrl,
         sources: result.sources,
@@ -276,14 +296,35 @@ export async function researchCompany(input: {
       warnings.push(
         `Olostep failed: ${err instanceof Error ? err.message : String(err)}`,
       );
+      emitProgress(onProgress, {
+        type: "url",
+        step: "fetch_fail",
+        url: startUrl,
+        provider: "olostep",
+        reason: err instanceof Error ? err.message : String(err),
+      });
     }
   } else {
     warnings.push("OLOSTEP_API_KEY missing — skipping Olostep");
+    emitProgress(onProgress, {
+      type: "warning",
+      message: "OLOSTEP_API_KEY missing — skipping Olostep",
+    });
   }
 
   if (hasApifyToken()) {
     try {
-      const result = await crawlWithApify(startUrl, process.env.APIFY_TOKEN!);
+      emitProgress(onProgress, {
+        type: "url",
+        step: "fetch_start",
+        url: startUrl,
+        provider: "apify",
+      });
+      const result = await crawlWithApify(
+        startUrl,
+        process.env.APIFY_TOKEN!,
+        onProgress,
+      );
       const brief = buildProspectBrief({
         startUrl,
         sources: result.sources,
@@ -302,12 +343,28 @@ export async function researchCompany(input: {
       warnings.push(
         `Apify failed: ${err instanceof Error ? err.message : String(err)}`,
       );
+      emitProgress(onProgress, {
+        type: "url",
+        step: "fetch_fail",
+        url: startUrl,
+        provider: "apify",
+        reason: err instanceof Error ? err.message : String(err),
+      });
     }
   } else {
     warnings.push("APIFY_TOKEN missing — skipping Apify");
+    emitProgress(onProgress, {
+      type: "warning",
+      message: "APIFY_TOKEN missing — skipping Apify",
+    });
   }
 
   warnings.push("Falling back to offline fixture brief");
+  emitProgress(onProgress, {
+    type: "status",
+    step: "fixture_fallback",
+    message: "Falling back to offline company fixture brief",
+  });
   const brief = await loadFixtureBrief(offerParams);
   // Keep the user's URL as an extra source note for demo honesty
   brief.sources = [
@@ -548,13 +605,6 @@ export async function researchIntake(input: {
     step: "company",
     message: `Company research for ${input.url}`,
   });
-  if (input.url) {
-    emitProgress(onProgress, {
-      type: "url",
-      step: "fetch_start",
-      url: input.url,
-    });
-  }
   const result = await researchCompany({
     url: input.url || "",
     offer: input.offer,
@@ -563,15 +613,8 @@ export async function researchIntake(input: {
     companyNameOverride: input.companyNameOverride,
     language: input.language,
     sellerNotes: input.sellerNotes,
+    onProgress,
   });
-  if (input.url) {
-    emitProgress(onProgress, {
-      type: "url",
-      step: "fetch_ok",
-      url: result.brief.sources[0]?.url || input.url,
-      provider: result.provider,
-    });
-  }
   emitBriefFields(onProgress, result.brief);
   emitProgress(onProgress, {
     type: "status",

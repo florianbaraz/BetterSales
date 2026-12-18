@@ -74,9 +74,10 @@ type Health = {
 type FeedItem = {
   id: string;
   at: string;
-  tone: "info" | "ok" | "warn" | "signal" | "field" | "policy";
+  tone: "info" | "ok" | "warn" | "signal" | "field" | "policy" | "query";
   title: string;
   detail?: string;
+  href?: string;
 };
 
 const DEMO_LEAD_NAME = "Florian Baraz";
@@ -123,12 +124,17 @@ function progressToFeed(raw: Record<string, unknown>, id: string): FeedItem | nu
   const at = String(raw.at || new Date().toISOString());
   const type = String(raw.type || "");
   if (type === "status") {
+    const step = String(raw.step || "");
+    const waiting =
+      /_wait|_poll|apify_start|olostep_start|scrape_url|apify_fallback/i.test(
+        step,
+      );
     return {
       id,
       at,
-      tone: "info",
+      tone: waiting ? "query" : "info",
       title: String(raw.message || raw.step || "Status"),
-      detail: raw.step ? `step: ${raw.step}` : undefined,
+      detail: step ? `step: ${step}` : undefined,
     };
   }
   if (type === "policy") {
@@ -150,25 +156,46 @@ function progressToFeed(raw: Record<string, unknown>, id: string): FeedItem | nu
   if (type === "url") {
     const step = String(raw.step || "");
     const url = String(raw.url || "");
+    const provider = raw.provider ? String(raw.provider) : "";
+    const verb =
+      step === "fetch_ok"
+        ? "Fetched"
+        : step === "fetch_fail"
+          ? "Failed"
+          : step === "fetch_skip"
+            ? "Skipped"
+            : "Querying";
     const tone =
-      step === "fetch_ok" ? "ok" : step === "fetch_fail" || step === "fetch_skip" ? "warn" : "info";
+      step === "fetch_ok"
+        ? "ok"
+        : step === "fetch_fail" || step === "fetch_skip"
+          ? "warn"
+          : "query";
     return {
       id,
       at,
       tone,
-      title: `${step.replace("fetch_", "fetch ")} · ${url}`,
-      detail: [raw.provider && `via ${raw.provider}`, raw.reason && String(raw.reason)]
-        .filter(Boolean)
-        .join(" · ") || undefined,
+      title: `${verb}${provider ? ` · ${provider}` : ""}`,
+      href: url || undefined,
+      detail: [url, raw.reason && String(raw.reason)].filter(Boolean).join(" · ") || undefined,
     };
   }
   if (type === "extract") {
     const fields = raw.fields as Record<string, unknown> | undefined;
+    const step = String(raw.step || "");
+    const isQuery = step === "query" || step === "url_plan" || step === "apify_pages";
+    const href =
+      typeof fields?.url === "string"
+        ? fields.url
+        : typeof fields?.startUrl === "string"
+          ? fields.startUrl
+          : undefined;
     return {
       id,
       at,
-      tone: "info",
+      tone: isQuery ? "query" : "info",
       title: String(raw.message || "Extract"),
+      href,
       detail: fields
         ? Object.entries(fields)
             .map(([k, v]) => `${k}: ${v}`)
@@ -227,12 +254,14 @@ export function IntakeApp() {
   const [busy, setBusy] = useState(false);
   const [sessionBusy, setSessionBusy] = useState(false);
   const [feed, setFeed] = useState<FeedItem[]>([]);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [constraints, setConstraints] = useState<
     Array<{ id: string; summary: string; hardRule: string }>
   >([]);
   const feedEndRef = useRef<HTMLDivElement | null>(null);
   const feedSeq = useRef(0);
+  const researchStartedAt = useRef<number | null>(null);
 
   const qa = payload?.qaGate;
   const canMazed = Boolean(qa?.canStartMazed);
@@ -270,8 +299,23 @@ export function IntakeApp() {
     feedEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [feed]);
 
+  useEffect(() => {
+    if (!busy) {
+      researchStartedAt.current = null;
+      return;
+    }
+    researchStartedAt.current = Date.now();
+    setElapsedSec(0);
+    const tick = setInterval(() => {
+      const started = researchStartedAt.current;
+      if (!started) return;
+      setElapsedSec(Math.floor((Date.now() - started) / 1000));
+    }, 1000);
+    return () => clearInterval(tick);
+  }, [busy]);
+
   function pushFeed(item: FeedItem) {
-    setFeed((prev) => [...prev, item].slice(-80));
+    setFeed((prev) => [...prev, item].slice(-120));
   }
 
   function toggleFocus(key: string) {
@@ -737,7 +781,10 @@ export function IntakeApp() {
             <div className="activity-feed" aria-live="polite">
               <h2>Live research feed</h2>
               <p className="fine">
-                URLs fetched → extracted signals → brief fields (public web)
+                Each scrape/query appears here in real time — URLs, providers
+                (Olostep/Apify), findings, then brief fields. Live runs often take
+                ~30s–2min.
+                {busy ? ` · ${elapsedSec}s elapsed · ${feed.length} events` : null}
               </p>
               <ol className="feed-list">
                 {feed.map((item) => (
@@ -750,6 +797,16 @@ export function IntakeApp() {
                       })}
                     </span>
                     <span className="feed-title">{item.title}</span>
+                    {item.href ? (
+                      <a
+                        className="feed-url"
+                        href={item.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {item.href}
+                      </a>
+                    ) : null}
                     {item.detail ? (
                       <span className="feed-detail">{item.detail}</span>
                     ) : null}

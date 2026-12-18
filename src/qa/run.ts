@@ -512,8 +512,13 @@ const checks: Check[] = [
       assert.equal(/florian|tulimoa/i.test(brief.summary), false);
       assert.match(brief.summary, /Ada Lovelace/);
 
-      const events: Array<{ type: string; step?: string; url?: string; message?: string }> =
-        [];
+      const events: Array<{
+        type: string;
+        step?: string;
+        url?: string;
+        message?: string;
+        fieldsUrls?: string;
+      }> = [];
       const result = await researchLead({
         leadName: "Ada Lovelace",
         leadEmail: "ada@example.com",
@@ -525,6 +530,10 @@ const checks: Check[] = [
             step: "step" in e ? String(e.step ?? "") : undefined,
             url: "url" in e ? String(e.url ?? "") : undefined,
             message: "message" in e ? String(e.message ?? "") : undefined,
+            fieldsUrls:
+              e.type === "extract" && e.fields && "urls" in e.fields
+                ? String(e.fields.urls ?? "")
+                : undefined,
           }),
       });
       assert.equal(result.provider, "fixture");
@@ -549,6 +558,15 @@ const checks: Check[] = [
             /Ada Lovelace/i.test(e.message || "") &&
             /ada@example\.com/i.test(e.message || ""),
         ),
+      );
+      assert.ok(
+        events.some(
+          (e) =>
+            e.type === "extract" &&
+            e.step === "url_plan" &&
+            /example\.com/i.test(e.fieldsUrls || ""),
+        ),
+        "fixture SSE must show planned URLs for the typed lead",
       );
       requireMarkdownContract(result.brief, briefToMazedMarkdown(result.brief));
     },
