@@ -67,6 +67,28 @@ export function evaluateBriefQaGate(
     errors.push("Public-only data acknowledgment is required before Mazed");
   }
 
+  if (b.researchMode === "person" || b.leadName) {
+    if (!b.consent?.granted) {
+      errors.push("Person/lead brief requires recorded consent before Mazed");
+    }
+    for (const signal of b.personSignals ?? []) {
+      if (signal.key === "income_level" && signal.confidence === "medium") {
+        // Schema forbids high; medium income is also disallowed by product rule
+        errors.push(
+          "income_level must not be medium/high confidence — use low or unknown",
+        );
+      }
+      if (
+        signal.key === "income_level" &&
+        !/unknown|low confidence|never invent/i.test(signal.value) &&
+        signal.confidence !== "unknown" &&
+        signal.confidence !== "low"
+      ) {
+        errors.push("income_level confidence must be unknown or low");
+      }
+    }
+  }
+
   if (b.researchProvider === "fixture") {
     warnings.push(
       "Brief is from offline fixture — confirm before a live judge call",

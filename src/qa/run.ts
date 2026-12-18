@@ -24,7 +24,17 @@ import {
   stripPersonalPhones,
 } from "../compliance/index.js";
 import { isMazedMcpConfigured } from "../mazed/mcp.js";
-import { loadFixtureBrief, researchCompany } from "../research/index.js";
+import {
+  loadFixtureBrief,
+  loadPersonFixtureBrief,
+  researchCompany,
+  researchLead,
+} from "../research/index.js";
+import {
+  buildPublicLeadUrls,
+  isLinkedInUrl,
+} from "../research/person.js";
+import { detectCallConstraints } from "../session/constraints.js";
 import { FileBriefStore } from "../store/file-store.js";
 import { ProspectBriefSchema, type ProspectBrief } from "../types.js";
 import { evaluateBriefQaGate } from "./gate.js";
@@ -75,8 +85,24 @@ type Check = {
 };
 
 function requireMarkdownContract(brief: ProspectBrief, markdown: string): void {
-  assert.ok(markdown.includes(`# Prospect brief — ${brief.companyName}`));
-  assert.ok(markdown.includes(`**Domain:** ${brief.domain}`));
+  const isPerson = brief.researchMode === "person" || Boolean(brief.leadName);
+  if (isPerson) {
+    assert.ok(
+      markdown.includes(`# Person brief — ${brief.leadName || brief.companyName}`),
+    );
+    assert.match(markdown, /Consent \(EU\/AT\)/);
+    assert.match(markdown, /Never invent income/);
+  } else {
+    assert.ok(markdown.includes(`# Prospect brief — ${brief.companyName}`));
+    assert.match(
+      markdown,
+      /Never invent registry numbers, pricing, or personal emails/,
+    );
+  }
+  assert.ok(
+    markdown.includes(`**Domain:** ${brief.domain}`) ||
+      markdown.includes(`**Domain / anchor:** ${brief.domain}`),
+  );
   if (brief.icp) assert.ok(markdown.includes(brief.icp));
   assert.equal(brief.talkingPoints.length <= 3, true);
   assert.ok(brief.talkingPoints.length >= 1);
@@ -87,7 +113,6 @@ function requireMarkdownContract(brief: ProspectBrief, markdown: string): void {
   for (const note of brief.complianceNotes) {
     assert.ok(markdown.includes(note));
   }
-  assert.match(markdown, /Never invent registry numbers, pricing, or personal emails/);
   assert.match(markdown, /Start with AI disclosure \(DE\)/);
   assert.match(markdown, /No cold-dial of scraped numbers/);
   assert.match(markdown, /## Sources/);
@@ -384,6 +409,86 @@ const checks: Check[] = [
       assert.match(md, /seller_supplied/);
       assert.match(md, /Head of Sales/);
       assert.match(md, /AI disclosure \(EN\)/);
+    },
+  },
+  {
+    name: "person fixture has consent, unknown income, and Mazed markdown",
+    async run() {
+      const brief = await loadPersonFixtureBrief({
+        leadName: "Florian Baraz",
+        leadEmail: "florian@tulimoa.com",
+        consent: {
+          granted: true,
+          recordedAt: "2026-12-18T15:00:00.000Z",
+          purpose: "Demo research + Mazed video call; public sources only (EU/AT)",
+          leadName: "Florian Baraz",
+          leadEmail: "florian@tulimoa.com",
+        },
+      });
+      assert.equal(brief.researchMode, "person");
+      assert.equal(brief.consent?.granted, true);
+      const income = brief.personSignals?.find((s) => s.key === "income_level");
+      assert.ok(income);
+      assert.equal(income!.confidence === "unknown" || income!.confidence === "low", true);
+      assert.match(income!.value, /unknown|never invent|LOW confidence/i);
+      requireMarkdownContract(brief, briefToMazedMarkdown(brief));
+      const gate = evaluateBriefQaGate(brief, { publicOnlyAcknowledged: true });
+      assert.equal(gate.canStartMazed, true);
+    },
+  },
+  {
+    name: "person research requires consent and prefers public domain URLs",
+    async run() {
+      await assert.rejects(
+        () =>
+          researchLead({
+            leadName: "Florian Baraz",
+            leadEmail: "florian@tulimoa.com",
+            consentGranted: false,
+            forceFixture: true,
+          }),
+        /consent/i,
+      );
+      const urls = buildPublicLeadUrls({
+        leadName: "Florian Baraz",
+        leadEmail: "florian@tulimoa.com",
+        focus: [],
+        companyUrl: "https://www.linkedin.com/in/someone",
+      });
+      assert.equal(urls.some((u) => isLinkedInUrl(u)), false);
+      assert.ok(urls.some((u) => /tulimoa\.com/i.test(u)));
+      assert.equal(isLinkedInUrl("https://www.linkedin.com/in/x"), true);
+
+      const events: string[] = [];
+      const result = await researchLead({
+        leadName: "Florian Baraz",
+        leadEmail: "florian@tulimoa.com",
+        consentGranted: true,
+        forceFixture: true,
+        onProgress: (e) => events.push(e.type),
+      });
+      assert.equal(result.provider, "fixture");
+      assert.equal(result.brief.leadName, "Florian Baraz");
+      assert.ok(events.includes("status"));
+      assert.ok(events.includes("signal") || events.includes("brief_field"));
+      requireMarkdownContract(result.brief, briefToMazedMarkdown(result.brief));
+    },
+  },
+  {
+    name: "mid-call constraint detection blocks vacation pitch language",
+    async run() {
+      const hits = detectCallConstraints([
+        {
+          role: "user",
+          text: "I can't afford a vacation right now, please don't pitch expensive trips.",
+        },
+      ]);
+      assert.ok(hits.length >= 1);
+      assert.ok(hits.some((h) => /vacation|budget|NOT pitch/i.test(h.hardRule)));
+      const de = detectCallConstraints([
+        { role: "end_user", text: "Ich kann mir keinen Urlaub leisten." },
+      ]);
+      assert.ok(de.length >= 1);
     },
   },
 ];
