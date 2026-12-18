@@ -63,6 +63,14 @@ export function getOfferParams(overrides?: Partial<OfferParams>): OfferParams {
   };
 }
 
+/** Without an explicit offer, pitch what is being sold instead of the BetterSales default. */
+function effectiveOffer(input: {
+  offer?: string;
+  productSold?: string;
+}): string | undefined {
+  return input.offer?.trim() || input.productSold?.trim() || undefined;
+}
+
 export async function loadFixtureBrief(
   offerParams?: OfferParams,
 ): Promise<ProspectBrief> {
@@ -191,6 +199,7 @@ function applyIntakeOverrides(
     companyNameOverride?: string;
     language?: "de" | "en";
     sellerNotes?: string;
+    productSold?: string;
     offer?: string;
     icp?: string;
     leadName?: string;
@@ -205,6 +214,8 @@ function applyIntakeOverrides(
   if (input.language) brief.language = input.language;
   const notes = input.sellerNotes?.trim();
   if (notes) brief.sellerNotes = notes;
+  const productSold = input.productSold?.trim();
+  if (productSold) brief.productSold = productSold;
   if (input.leadName?.trim()) brief.leadName = input.leadName.trim();
   if (input.leadEmail?.trim()) brief.leadEmail = input.leadEmail.trim();
   if (input.consent) brief.consent = input.consent;
@@ -220,6 +231,7 @@ function applyIntakeOverrides(
 
 export async function researchCompany(input: {
   url: string;
+  productSold?: string;
   offer?: string;
   icp?: string;
   forceFixture?: boolean;
@@ -228,7 +240,8 @@ export async function researchCompany(input: {
   sellerNotes?: string;
   onProgress?: ResearchProgressSink;
 }): Promise<ResearchResult> {
-  const offerParams = getOfferParams({ offer: input.offer, icp: input.icp });
+  const offer = effectiveOffer(input);
+  const offerParams = getOfferParams({ offer, icp: input.icp });
   const warnings: string[] = [];
   const onProgress = input.onProgress;
 
@@ -238,7 +251,8 @@ export async function researchCompany(input: {
       companyNameOverride: input.companyNameOverride,
       language: input.language,
       sellerNotes: input.sellerNotes,
-      offer: input.offer,
+      productSold: input.productSold,
+      offer,
       icp: input.icp,
     }),
   });
@@ -374,6 +388,7 @@ export async function researchLead(input: {
   leadEmail: string;
   consentGranted: boolean;
   url?: string;
+  productSold?: string;
   offer?: string;
   icp?: string;
   forceFixture?: boolean;
@@ -399,7 +414,8 @@ export async function researchLead(input: {
     message: `Consent recorded for ${leadName} <${leadEmail}> — public sources only`,
   });
 
-  const offerParams = getOfferParams({ offer: input.offer, icp: input.icp });
+  const offer = effectiveOffer(input);
+  const offerParams = getOfferParams({ offer, icp: input.icp });
   const focus = input.researchFocus ?? [];
   const consent: ConsentRecord = {
     granted: true,
@@ -414,7 +430,8 @@ export async function researchLead(input: {
     const brief = applyIntakeOverrides(result.brief, {
       language: input.language,
       sellerNotes: input.sellerNotes,
-      offer: input.offer,
+      productSold: input.productSold,
+      offer,
       icp: input.icp,
       leadName,
       leadEmail,
@@ -545,6 +562,7 @@ export async function researchIntake(input: {
   leadName?: string;
   leadEmail?: string;
   consentGranted?: boolean;
+  productSold?: string;
   offer?: string;
   icp?: string;
   forceFixture?: boolean;
@@ -566,6 +584,7 @@ export async function researchIntake(input: {
       leadEmail: input.leadEmail || "",
       consentGranted: Boolean(input.consentGranted),
       url: input.url,
+      productSold: input.productSold,
       offer: input.offer,
       icp: input.icp,
       forceFixture: input.forceFixture,
@@ -584,6 +603,7 @@ export async function researchIntake(input: {
   });
   const result = await researchCompany({
     url: input.url || "",
+    productSold: input.productSold,
     offer: input.offer,
     icp: input.icp,
     forceFixture: input.forceFixture,

@@ -414,6 +414,32 @@ const checks: Check[] = [
     },
   },
   {
+    name: "what is being sold reaches the brief, offer, and Mazed markdown",
+    async run() {
+      const result = await researchCompany({
+        url: "https://product.example.at",
+        forceFixture: true,
+        productSold: "Washing machine",
+        language: "en",
+      });
+      assert.equal(result.brief.productSold, "Washing machine");
+      assert.match(result.brief.suggestedOffer, /Washing machine/);
+      const md = briefToMazedMarkdown(result.brief);
+      assert.match(md, /## What is being sold/);
+      assert.match(md, /Sell "Washing machine"/);
+      assert.doesNotMatch(md, /BetterSales self-sell/);
+
+      const withOffer = await researchCompany({
+        url: "https://product.example.at",
+        forceFixture: true,
+        productSold: "Washing machine",
+        offer: "Explicit offer wins",
+      });
+      assert.equal(withOffer.brief.productSold, "Washing machine");
+      assert.match(withOffer.brief.suggestedOffer, /Explicit offer wins/);
+    },
+  },
+  {
     name: "person fixture has consent, unknown income, and Mazed markdown",
     async run() {
       const brief = await loadPersonFixtureBrief({

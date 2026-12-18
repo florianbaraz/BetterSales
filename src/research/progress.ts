@@ -81,6 +81,14 @@ export function emitBriefFields(
     value: brief.summary.slice(0, 280),
     at,
   });
+  if (brief.productSold) {
+    emitProgress(sink, {
+      type: "brief_field",
+      field: "productSold",
+      value: brief.productSold.slice(0, 200),
+      at,
+    });
+  }
   emitProgress(sink, {
     type: "brief_field",
     field: "suggestedOffer",
