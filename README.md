@@ -2,7 +2,9 @@
 
 **Grok Build Hackathon Vienna** — 18 Dec 2026.
 
-**Demo (Production):** https://fleet-tungsten-49hrgox-better-sales2.vercel.app/
+**Production URL:** https://fleet-tungsten-49hrgox-better-sales2.vercel.app/
+
+Vercel preview/production host for the hackathon demo. As long as the Vercel project stays claimed under Florian’s account, this URL remains available **past 20:00 Europe/Vienna today** — it does **not** auto-expire at 20:00.
 
 Warm leads → public-web research (**Olostep** → **Apify**) → **Grok** enrich (`XAI_API_KEY`) → `ProspectBrief` → **Mazed Sales agent** (manual paste today).
 
