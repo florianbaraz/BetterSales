@@ -7,6 +7,7 @@ import {
   handleHealth,
   handleLastBrief,
   handleManualBrief,
+  handleMazedBrief,
   handleMazedConfig,
   handleMazedMcpProbe,
   handleMazedSession,
@@ -45,6 +46,10 @@ app.get("/api/mazed", (_req, res) => {
 
 app.get("/api/mazed/mcp", async (_req, res) => {
   await send(res, await handleMazedMcpProbe());
+});
+
+app.post("/api/mazed/brief", async (_req, res) => {
+  await send(res, await handleMazedBrief());
 });
 
 app.post("/api/mazed/session", async (req, res) => {

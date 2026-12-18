@@ -24,6 +24,7 @@ import {
   stripPersonalPhones,
 } from "../compliance/index.js";
 import { isMazedMcpConfigured } from "../mazed/mcp.js";
+import { pickBriefWriteTool } from "../mazed/kb.js";
 import { loadFixtureBrief, researchCompany } from "../research/index.js";
 import { FileBriefStore } from "../store/file-store.js";
 import { ProspectBriefSchema, type ProspectBrief } from "../types.js";
@@ -384,6 +385,38 @@ const checks: Check[] = [
       assert.match(md, /seller_supplied/);
       assert.match(md, /Head of Sales/);
       assert.match(md, /AI disclosure \(EN\)/);
+    },
+  },
+  {
+    name: "brief publish uses only a real knowledge-write tool",
+    async run() {
+      assert.equal(pickBriefWriteTool([]), null);
+      assert.equal(
+        pickBriefWriteTool([
+          { name: "mazed_list_agents", inputSchema: { type: "object", properties: {} } },
+          {
+            name: "mazed_search_knowledge",
+            inputSchema: { type: "object", properties: { query: { type: "string" } } },
+          },
+        ]),
+        null,
+      );
+      const picked = pickBriefWriteTool([
+        {
+          name: "mazed_upsert_knowledge",
+          description: "Write a knowledge document",
+          inputSchema: {
+            type: "object",
+            properties: {
+              agent_id: { type: "string" },
+              markdown: { type: "string" },
+            },
+          },
+        },
+      ]);
+      assert.equal(picked?.name, "mazed_upsert_knowledge");
+      assert.equal(picked?.contentKey, "markdown");
+      assert.equal(picked?.agentKey, "agent_id");
     },
   },
 ];

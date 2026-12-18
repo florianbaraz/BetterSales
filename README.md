@@ -94,7 +94,7 @@ Records keep `ProspectBrief` plus intake metadata (`language`, `sellerNotes`, `p
 
 Mazed exposes a **streamable-HTTP** MCP server at `https://mcp.mazed.ai/mcp`. Put the Bearer token in `.env` / Vercel as `MAZED_MCP_TOKEN`. Never commit the token.
 
-With MCP you can list/create/update/deploy agents and start a **web/video** session that returns a **per-call join URL**. There is still **no MCP tool to write knowledge-base documents** — paste the prospect brief from Intake into the Mazed KB before the call.
+With MCP you can list/create/update/deploy agents and start a **web/video** session that returns a **per-call join URL**. There is still **no MCP tool to write knowledge-base documents**. `POST /api/mazed/brief` checks the live tool list and writes the stored brief only when a knowledge-write tool is actually present. Otherwise paste the markdown into Canvas, or paste it into the agent instructions and deploy.
 
 ## Modules
 
@@ -131,6 +131,7 @@ Until Mazed exposes a knowledge-write MCP tool:
 - `GET /api/mazed` — checklist, disclosure, embed URL, MCP flags (`preferredChannel: "video"`)  
 - `GET /api/mazed/mcp` — MCP tool names + agents (needs `MAZED_MCP_TOKEN`)  
 - `POST /api/mazed/session` — mint per-session **video** join URL (needs MCP + `MAZED_AGENT_ID`)  
+- `POST /api/mazed/brief` — write the stored brief only if Mazed lists a knowledge-write tool  
 - `POST /api/brief/manual` — paste a full `ProspectBrief` if scrape fails  
 
 ## Compliance (demo)
