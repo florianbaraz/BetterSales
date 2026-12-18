@@ -512,16 +512,18 @@ export function IntakeApp() {
             BetterSales is meant to be an agent system for{" "}
             <strong>warm leads</strong>, e.g. from Meta Ads lead forms. When a
             lead arrives, the agent automatically researches the person on the
-            public web and turns the findings into a brief the seller can use in
-            the sales call.
+            public web and turns the findings into a brief for the{" "}
+            <strong>Mazed Sales agent</strong>, the AI that runs the sales call.
           </p>
           <p>
-            Ideally, the Mazed call agent would read that brief straight from our
-            database, or we would push it in via MCP.{" "}
-            <strong>Mazed cannot receive context that way yet</strong>, so this is
-            not yet a fully automatic end-to-end system: in this demo you enter
-            the lead below, research runs live, and the brief is handed to Mazed
-            by copy-paste.
+            Ideally, the research data would flow to the Mazed Sales agent
+            automatically, read straight from our database or pushed in via MCP.{" "}
+            <strong>
+              Mazed&apos;s software cannot receive context that way yet
+            </strong>
+            , so this is not yet a fully automatic end-to-end system: in this demo
+            you enter the lead below, research runs live, and the brief is handed
+            to the Mazed Sales agent by copy-paste.
           </p>
         </aside>
 
