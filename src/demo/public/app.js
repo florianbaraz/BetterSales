@@ -3,6 +3,7 @@ const statusEl = document.getElementById("status");
 const warningsEl = document.getElementById("warnings");
 const results = document.getElementById("results");
 const copyBtn = document.getElementById("copy-md");
+const insertBtn = document.getElementById("insert-kb");
 const callLink = document.getElementById("call-link");
 const callMcpBtn = document.getElementById("call-mcp");
 const callMissing = document.getElementById("call-missing");
@@ -42,6 +43,7 @@ function setCallButton(embedUrl, mcp = null) {
 
   const allow = qaCanStart;
   copyBtn.disabled = !(lastMarkdown && allow);
+  insertBtn.disabled = !(lastMarkdown && allow);
   if (hasEmbed) {
     callLink.href = allow ? embedUrl : "#";
     callLink.classList.toggle("muted", !allow);
@@ -69,8 +71,9 @@ function renderBrief(payload) {
   lastMarkdown = markdown || "";
   mazedConfig = mazed;
   results.hidden = false;
-
   renderQaGate(qaGate || { canStartMazed: false, errors: ["No QA gate"], warnings: [] });
+  copyBtn.disabled = !lastMarkdown || !qaCanStart;
+  insertBtn.disabled = !lastMarkdown || !qaCanStart;
 
   document.getElementById("brief-meta").textContent =
     `${brief.companyName} · ${brief.domain} · via ${provider || brief.researchProvider || "?"}` +
@@ -133,6 +136,7 @@ form.addEventListener("submit", async (e) => {
   statusEl.textContent = "Researching public pages…";
   warningsEl.hidden = true;
   copyBtn.disabled = true;
+  insertBtn.disabled = true;
   qaCanStart = false;
   const body = {
     url: document.getElementById("url").value.trim(),
@@ -166,6 +170,27 @@ copyBtn.addEventListener("click", async () => {
     statusEl.textContent = "Brief markdown copied — paste into Mazed KB";
   } catch {
     statusEl.textContent = "Clipboard failed — select markdown from API /api/brief/last";
+  }
+});
+
+insertBtn.addEventListener("click", async () => {
+  if (!lastMarkdown || !qaCanStart) return;
+  statusEl.textContent = "Asking Mazed MCP for a knowledge-write tool…";
+  insertBtn.disabled = true;
+  try {
+    const res = await fetch("/api/mazed/brief", { method: "POST" });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    if (data.inserted) {
+      statusEl.textContent = `Brief inserted via ${data.tool}`;
+      return;
+    }
+    const next = data.alternatives?.[0] || data.reason || "Mazed cannot store the brief via MCP";
+    statusEl.textContent = `${data.reason} ${next}`;
+  } catch (err) {
+    statusEl.textContent = err instanceof Error ? err.message : String(err);
+  } finally {
+    insertBtn.disabled = !(lastMarkdown && qaCanStart);
   }
 });
 

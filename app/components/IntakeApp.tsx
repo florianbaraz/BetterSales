@@ -98,6 +98,7 @@ export function IntakeApp() {
   const [payload, setPayload] = useState<ResearchPayload | null>(null);
   const [busy, setBusy] = useState(false);
   const [sessionBusy, setSessionBusy] = useState(false);
+  const [insertBusy, setInsertBusy] = useState(false);
 
   const qa = payload?.qaGate;
   const canMazed = Boolean(qa?.canStartMazed);
@@ -173,6 +174,27 @@ export function IntakeApp() {
       setStatus("Brief markdown copied — paste into Mazed KB");
     } catch {
       setStatus("Clipboard failed — use GET /api/brief/last");
+    }
+  }
+
+  async function insertBrief() {
+    if (!markdown || !canMazed) return;
+    setInsertBusy(true);
+    setStatus("Asking Mazed MCP for a knowledge-write tool…");
+    try {
+      const res = await fetch("/api/mazed/brief", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || res.statusText);
+      if (data.inserted) {
+        setStatus(`Brief inserted via ${data.tool}`);
+        return;
+      }
+      const next = data.alternatives?.[0] || "Paste the brief into the Mazed Canvas knowledge entry.";
+      setStatus(`${data.reason || "Mazed cannot store the brief via MCP."} ${next}`);
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : String(err));
+    } finally {
+      setInsertBusy(false);
     }
   }
 
@@ -330,6 +352,14 @@ export function IntakeApp() {
                 onClick={copyMarkdown}
               >
                 Copy for Mazed KB
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={!canMazed || !markdown || insertBusy}
+                onClick={insertBrief}
+              >
+                {insertBusy ? "Inserting…" : "Insert brief into Mazed"}
               </button>
               {hasEmbed ? (
                 <a

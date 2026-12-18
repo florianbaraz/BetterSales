@@ -8,6 +8,7 @@ import {
   listMazedMcpTools,
   startMazedWebSession,
 } from "../mazed/index.js";
+import { publishProspectBrief } from "../mazed/kb.js";
 import { evaluateBriefQaGate } from "../qa/gate.js";
 import { getOfferParams, researchCompany } from "../research/index.js";
 import {
@@ -87,6 +88,27 @@ export async function handleMazedMcpProbe(): Promise<
         deployed: Boolean(a.active_deployment),
       })),
     });
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : String(err), 502);
+  }
+}
+
+export async function handleMazedBrief(): Promise<
+  ApiOk<Awaited<ReturnType<typeof publishProspectBrief>>> | ApiError
+> {
+  if (!isMazedMcpConfigured()) {
+    return fail("MAZED_MCP_TOKEN is not set", 503);
+  }
+  const record = await loadLastBrief();
+  if (!record) return fail("No brief stored yet", 404);
+  const gate = evaluateBriefQaGate(record.brief, {
+    publicOnlyAcknowledged: record.intake?.publicOnlyAcknowledged,
+  });
+  if (!gate.canStartMazed) {
+    return fail("QA gate blocked sending this brief to Mazed", 409);
+  }
+  try {
+    return ok(await publishProspectBrief(briefToMazedMarkdown(record.brief)));
   } catch (err) {
     return fail(err instanceof Error ? err.message : String(err), 502);
   }
