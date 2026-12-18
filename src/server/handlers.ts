@@ -8,14 +8,25 @@ import {
   listMazedMcpTools,
   startMazedWebSession,
 } from "../mazed/index.js";
+import {
+  getSessionBindState,
+  initSessionBind,
+  pollAndBindSession,
+} from "../mazed/session-bind.js";
 import { evaluateBriefQaGate } from "../qa/gate.js";
-import { getOfferParams, researchCompany } from "../research/index.js";
+import { getOfferParams, researchIntake } from "../research/index.js";
+import type { ResearchProgressSink } from "../research/progress.js";
 import {
   loadLastBrief,
   saveBrief,
   type IntakeMeta,
 } from "../store/index.js";
-import { ProspectBriefSchema, type ProspectBrief } from "../types.js";
+import {
+  ProspectBriefSchema,
+  RESEARCH_FOCUS_OPTIONS,
+  type ProspectBrief,
+  type ResearchFocusKey,
+} from "../types.js";
 
 export type ApiError = { error: string; status: number };
 export type ApiOk<T> = { data: T; status: number };
@@ -105,7 +116,34 @@ export async function handleMazedSession(body: {
   }
   try {
     const session = await startMazedWebSession(agentId);
-    return ok(session);
+    initSessionBind(session.sessionId, agentId);
+    return ok({
+      ...session,
+      bind: getSessionBindState(session.sessionId),
+      hint: "Poll GET /api/mazed/session/poll?sessionId=… mid-call for budget constraints",
+    });
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : String(err), 502);
+  }
+}
+
+/** Mid-call: poll transcript → detect constraints → optional Mazed update. */
+export async function handleMazedSessionPoll(body: {
+  sessionId?: string;
+  agentId?: string;
+  pushUpdates?: boolean;
+}): Promise<ApiOk<unknown> | ApiError> {
+  const sessionId = String(body?.sessionId ?? "").trim();
+  if (!sessionId) return fail("sessionId is required", 400);
+  if (!isMazedMcpConfigured()) {
+    return fail("MAZED_MCP_TOKEN is not set", 503);
+  }
+  try {
+    const bind = await pollAndBindSession(sessionId, {
+      agentId: body.agentId,
+      pushUpdates: body.pushUpdates !== false,
+    });
+    return ok({ bind });
   } catch (err) {
     return fail(err instanceof Error ? err.message : String(err), 502);
   }
@@ -134,6 +172,10 @@ export async function handleLastBrief(): Promise<
 
 export type ResearchBody = {
   url?: string;
+  mode?: "company" | "person";
+  leadName?: string;
+  leadEmail?: string;
+  consentGranted?: boolean;
   offer?: string;
   icp?: string;
   forceFixture?: boolean;
@@ -141,14 +183,49 @@ export type ResearchBody = {
   language?: "de" | "en";
   sellerNotes?: string;
   publicOnlyAcknowledged?: boolean;
+  researchFocus?: ResearchFocusKey[];
 };
 
-export async function handleResearch(
+function parseResearchMode(body: ResearchBody): {
+  mode: "company" | "person";
+  url: string;
+  leadName: string;
+  leadEmail: string;
+  error?: string;
+} {
+  const url = String(body?.url ?? "").trim();
+  const leadName = String(body?.leadName ?? "").trim();
+  const leadEmail = String(body?.leadEmail ?? "").trim();
+  const mode: "company" | "person" =
+    body.mode === "person" || (!url && Boolean(leadName))
+      ? "person"
+      : "company";
+  if (mode === "company" && !url) {
+    return { mode, url, leadName, leadEmail, error: "url is required for company research" };
+  }
+  if (mode === "person" && (!leadName || !leadEmail)) {
+    return {
+      mode,
+      url,
+      leadName,
+      leadEmail,
+      error: "leadName and leadEmail are required for person research",
+    };
+  }
+  return { mode, url, leadName, leadEmail };
+}
+
+/**
+ * Shared research runner — optional onProgress for SSE live feed.
+ */
+export async function runResearch(
   body: ResearchBody,
+  onProgress?: ResearchProgressSink,
 ): Promise<ApiOk<Record<string, unknown>> | ApiError> {
   try {
-    const url = String(body?.url ?? "").trim();
-    if (!url) return fail("url is required", 400);
+    const parsed = parseResearchMode(body);
+    if (parsed.error) return fail(parsed.error, 400);
+    const { mode, url, leadName, leadEmail } = parsed;
 
     if (!body.publicOnlyAcknowledged) {
       return fail(
@@ -157,19 +234,38 @@ export async function handleResearch(
       );
     }
 
+    if (mode === "person" && !body.consentGranted) {
+      return fail(
+        "consentGranted must be true before person/lead research",
+        400,
+      );
+    }
+
     const language = body.language === "en" ? "en" : "de";
-    const result = await researchCompany({
-      url,
+    const focus = Array.isArray(body.researchFocus)
+      ? body.researchFocus.filter((k): k is ResearchFocusKey =>
+          RESEARCH_FOCUS_OPTIONS.some((o) => o.key === k),
+        )
+      : undefined;
+
+    const result = await researchIntake({
+      mode,
+      url: url || undefined,
+      leadName: leadName || undefined,
+      leadEmail: leadEmail || undefined,
+      consentGranted: Boolean(body.consentGranted),
       offer: body.offer,
       icp: body.icp,
       forceFixture: Boolean(body.forceFixture),
       companyNameOverride: body.companyNameOverride,
       language,
       sellerNotes: body.sellerNotes,
+      researchFocus: focus,
+      onProgress,
     });
 
     const intake: IntakeMeta = {
-      companyUrl: url,
+      companyUrl: url || undefined,
       companyNameOverride: body.companyNameOverride?.trim() || undefined,
       language,
       sellerNotes: body.sellerNotes?.trim() || undefined,
@@ -177,6 +273,13 @@ export async function handleResearch(
       icp: body.icp?.trim() || undefined,
       publicOnlyAcknowledged: true,
       forceFixture: Boolean(body.forceFixture),
+      researchMode: mode,
+      leadName: leadName || undefined,
+      leadEmail: leadEmail || undefined,
+      consentGranted: mode === "person" ? true : undefined,
+      consentRecordedAt:
+        mode === "person" ? result.brief.consent?.recordedAt : undefined,
+      researchFocus: focus,
     };
 
     const record = await saveBrief(result.brief, intake);
@@ -189,13 +292,29 @@ export async function handleResearch(
       id: record.id,
       intake,
       markdown: briefToMazedMarkdown(result.brief),
-      complianceCard: COMPLIANCE_CARD,
+      complianceCard: [
+        ...COMPLIANCE_CARD,
+        ...(mode === "person"
+          ? ([
+              "Consent recorded before research",
+              "Person signals confidence-labeled",
+              "Public web preferred — LinkedIn not primary",
+            ] as const)
+          : []),
+      ],
       mazed: getMazedConfig(),
       qaGate: gate,
+      researchFocusOptions: RESEARCH_FOCUS_OPTIONS,
     });
   } catch (err) {
     return fail(err instanceof Error ? err.message : String(err), 500);
   }
+}
+
+export async function handleResearch(
+  body: ResearchBody,
+): Promise<ApiOk<Record<string, unknown>> | ApiError> {
+  return runResearch(body);
 }
 
 export async function handleManualBrief(body: {
@@ -210,7 +329,9 @@ export async function handleManualBrief(body: {
 
     const intake: IntakeMeta | undefined = body.intake
       ? {
-          companyUrl: String(body.intake.companyUrl ?? brief.sources[0]?.url ?? ""),
+          companyUrl: body.intake.companyUrl
+            ? String(body.intake.companyUrl)
+            : brief.sources[0]?.url,
           companyNameOverride: body.intake.companyNameOverride,
           language: body.intake.language === "en" ? "en" : "de",
           sellerNotes: body.intake.sellerNotes,
@@ -218,6 +339,12 @@ export async function handleManualBrief(body: {
           icp: body.intake.icp,
           publicOnlyAcknowledged: Boolean(body.intake.publicOnlyAcknowledged),
           forceFixture: body.intake.forceFixture,
+          researchMode: body.intake.researchMode,
+          leadName: body.intake.leadName,
+          leadEmail: body.intake.leadEmail,
+          consentGranted: body.intake.consentGranted,
+          consentRecordedAt: body.intake.consentRecordedAt,
+          researchFocus: body.intake.researchFocus,
         }
       : undefined;
 

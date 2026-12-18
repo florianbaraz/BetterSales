@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 
 type QaGate = {
   ok: boolean;
@@ -18,6 +18,14 @@ type MazedConfig = {
   mcp?: { canStartSession?: boolean };
 };
 
+type PersonSignal = {
+  key: string;
+  label: string;
+  value: string;
+  confidence: string;
+  rationale?: string;
+};
+
 type Brief = {
   companyName: string;
   domain: string;
@@ -32,6 +40,15 @@ type Brief = {
   language?: "de" | "en";
   sellerNotes?: string;
   researchProvider?: string;
+  researchMode?: "company" | "person";
+  leadName?: string;
+  leadEmail?: string;
+  consent?: {
+    granted: boolean;
+    recordedAt: string;
+    purpose: string;
+  };
+  personSignals?: PersonSignal[];
 };
 
 type ResearchPayload = {
@@ -53,6 +70,26 @@ type Health = {
   store?: string;
   offer?: { offer: string; icp: string };
 };
+
+type FeedItem = {
+  id: string;
+  at: string;
+  tone: "info" | "ok" | "warn" | "signal" | "field" | "policy";
+  title: string;
+  detail?: string;
+};
+
+const DEFAULT_LEAD_NAME = "Florian Baraz";
+const DEFAULT_LEAD_EMAIL = "florian@tulimoa.com";
+
+const FOCUS_OPTIONS: Array<{ key: string; label: string }> = [
+  { key: "income_level", label: "Income level (low-confidence only)" },
+  { key: "job_profession", label: "Job / profession" },
+  { key: "personal_attitudes", label: "Personal attitudes" },
+  { key: "vegan", label: "Vegan / diet signals" },
+  { key: "bio", label: "Bio / organic interest" },
+  { key: "sustainability", label: "Sustainability" },
+];
 
 function BulletList({
   items,
@@ -82,8 +119,99 @@ function BulletList({
   );
 }
 
+function progressToFeed(raw: Record<string, unknown>, id: string): FeedItem | null {
+  const at = String(raw.at || new Date().toISOString());
+  const type = String(raw.type || "");
+  if (type === "status") {
+    return {
+      id,
+      at,
+      tone: "info",
+      title: String(raw.message || raw.step || "Status"),
+      detail: raw.step ? `step: ${raw.step}` : undefined,
+    };
+  }
+  if (type === "policy") {
+    return {
+      id,
+      at,
+      tone: "policy",
+      title: String(raw.message || "Policy"),
+    };
+  }
+  if (type === "warning") {
+    return {
+      id,
+      at,
+      tone: "warn",
+      title: String(raw.message || "Warning"),
+    };
+  }
+  if (type === "url") {
+    const step = String(raw.step || "");
+    const url = String(raw.url || "");
+    const tone =
+      step === "fetch_ok" ? "ok" : step === "fetch_fail" || step === "fetch_skip" ? "warn" : "info";
+    return {
+      id,
+      at,
+      tone,
+      title: `${step.replace("fetch_", "fetch ")} · ${url}`,
+      detail: [raw.provider && `via ${raw.provider}`, raw.reason && String(raw.reason)]
+        .filter(Boolean)
+        .join(" · ") || undefined,
+    };
+  }
+  if (type === "extract") {
+    const fields = raw.fields as Record<string, unknown> | undefined;
+    return {
+      id,
+      at,
+      tone: "info",
+      title: String(raw.message || "Extract"),
+      detail: fields
+        ? Object.entries(fields)
+            .map(([k, v]) => `${k}: ${v}`)
+            .join(" · ")
+        : undefined,
+    };
+  }
+  if (type === "signal") {
+    const s = raw.signal as PersonSignal | undefined;
+    if (!s) return null;
+    return {
+      id,
+      at,
+      tone: "signal",
+      title: `Insight · ${s.label} [${s.confidence}]`,
+      detail: s.value,
+    };
+  }
+  if (type === "brief_field") {
+    return {
+      id,
+      at,
+      tone: "field",
+      title: `Brief · ${String(raw.field)}`,
+      detail: String(raw.value || "").slice(0, 220),
+    };
+  }
+  return {
+    id,
+    at,
+    tone: "info",
+    title: type || "event",
+    detail: JSON.stringify(raw).slice(0, 160),
+  };
+}
+
 export function IntakeApp() {
+  const [mode, setMode] = useState<"person" | "company">("person");
   const [url, setUrl] = useState("");
+  const [leadName, setLeadName] = useState(DEFAULT_LEAD_NAME);
+  const [leadEmail, setLeadEmail] = useState(DEFAULT_LEAD_EMAIL);
+  const [consent, setConsent] = useState(false);
+  const [focus, setFocus] = useState<string[]>(FOCUS_OPTIONS.map((o) => o.key));
   const [companyName, setCompanyName] = useState("");
   const [language, setLanguage] = useState<"de" | "en">("de");
   const [sellerNotes, setSellerNotes] = useState("");
@@ -98,6 +226,13 @@ export function IntakeApp() {
   const [payload, setPayload] = useState<ResearchPayload | null>(null);
   const [busy, setBusy] = useState(false);
   const [sessionBusy, setSessionBusy] = useState(false);
+  const [feed, setFeed] = useState<FeedItem[]>([]);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [constraints, setConstraints] = useState<
+    Array<{ id: string; summary: string; hardRule: string }>
+  >([]);
+  const feedEndRef = useRef<HTMLDivElement | null>(null);
+  const feedSeq = useRef(0);
 
   const qa = payload?.qaGate;
   const canMazed = Boolean(qa?.canStartMazed);
@@ -131,34 +266,105 @@ export function IntakeApp() {
     };
   }, []);
 
+  useEffect(() => {
+    feedEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [feed]);
+
+  function pushFeed(item: FeedItem) {
+    setFeed((prev) => [...prev, item].slice(-80));
+  }
+
+  function toggleFocus(key: string) {
+    setFocus((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
+    );
+  }
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (!publicOnly) {
       setStatus("Acknowledge public-only research before continuing");
       return;
     }
+    if (mode === "person" && !consent) {
+      setStatus("Explicit consent required before person/lead research");
+      return;
+    }
     setBusy(true);
-    setStatus("Researching public pages…");
+    setPayload(null);
+    setFeed([]);
+    feedSeq.current = 0;
+    setStatus("Researching — live activity below…");
+
+    const body = {
+      mode,
+      url: url.trim() || undefined,
+      leadName: mode === "person" ? leadName.trim() : undefined,
+      leadEmail: mode === "person" ? leadEmail.trim() : undefined,
+      consentGranted: mode === "person" ? true : undefined,
+      companyNameOverride: companyName.trim() || undefined,
+      language,
+      sellerNotes: sellerNotes.trim() || undefined,
+      offer: offer.trim() || undefined,
+      icp: icp.trim() || undefined,
+      forceFixture,
+      publicOnlyAcknowledged: true,
+      researchFocus: mode === "person" ? focus : undefined,
+    };
+
     try {
-      const res = await fetch("/api/research", {
+      const res = await fetch("/api/research/stream", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          url: url.trim(),
-          companyNameOverride: companyName.trim() || undefined,
-          language,
-          sellerNotes: sellerNotes.trim() || undefined,
-          offer: offer.trim() || undefined,
-          icp: icp.trim() || undefined,
-          forceFixture,
-          publicOnlyAcknowledged: true,
-        }),
+        headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+        body: JSON.stringify(body),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || res.statusText);
-      setPayload(data);
-      setMazed(data.mazed ?? mazed);
-      setStatus(`Done via ${data.provider}`);
+      if (!res.ok || !res.body) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(
+          (errJson as { error?: string }).error || res.statusText || "Stream failed",
+        );
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let donePayload: ResearchPayload | null = null;
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const chunks = buffer.split("\n\n");
+        buffer = chunks.pop() || "";
+        for (const chunk of chunks) {
+          const line = chunk
+            .split("\n")
+            .find((l) => l.startsWith("data:"));
+          if (!line) continue;
+          const json = line.slice(5).trim();
+          if (!json) continue;
+          const evt = JSON.parse(json) as Record<string, unknown>;
+          if (evt.kind === "progress") {
+            feedSeq.current += 1;
+            const item = progressToFeed(evt, `f-${feedSeq.current}`);
+            if (item) pushFeed(item);
+            if (evt.type === "status" && evt.message) {
+              setStatus(String(evt.message));
+            }
+          } else if (evt.kind === "done") {
+            donePayload = evt as unknown as ResearchPayload;
+          } else if (evt.kind === "error") {
+            throw new Error(String(evt.error || "Research failed"));
+          }
+        }
+      }
+
+      if (!donePayload?.brief) {
+        throw new Error("Stream ended without a brief");
+      }
+      setPayload(donePayload);
+      setMazed(donePayload.mazed ?? mazed);
+      setStatus(`Done via ${donePayload.provider}`);
     } catch (err) {
       setStatus(err instanceof Error ? err.message : String(err));
     } finally {
@@ -189,14 +395,41 @@ export function IntakeApp() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || res.statusText);
       if (!data.joinUrl) throw new Error("No joinUrl from Mazed MCP");
+      setSessionId(data.sessionId || null);
       window.open(data.joinUrl, "_blank", "noopener");
       setStatus(
-        "Mazed video session opened — join URL is per-call (not a static embed)",
+        "Mazed video session opened — poll mid-call for budget constraints",
       );
     } catch (err) {
       setStatus(err instanceof Error ? err.message : String(err));
     } finally {
       setSessionBusy(false);
+    }
+  }
+
+  async function pollSession() {
+    if (!sessionId) {
+      setStatus("Start a Mazed MCP session first");
+      return;
+    }
+    setStatus("Polling Mazed session for constraints…");
+    try {
+      const res = await fetch("/api/mazed/session/poll", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId, pushUpdates: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || res.statusText);
+      const bind = data.bind;
+      setConstraints(bind?.constraints || []);
+      setStatus(
+        bind?.constraints?.length
+          ? `Constraints: ${bind.constraints.map((c: { summary: string }) => c.summary).join("; ")}`
+          : "No budget constraints detected yet — keep polling mid-call",
+      );
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : String(err));
     }
   }
 
@@ -210,7 +443,7 @@ export function IntakeApp() {
       <header className="top">
         <p className="brand">BetterSales</p>
         <p className="tag">
-          Intake → research → ProspectBrief → Mazed video (self-sell)
+          Lead intake → live public research → person brief → Mazed video
         </p>
       </header>
 
@@ -218,34 +451,122 @@ export function IntakeApp() {
         <section className="compose" aria-labelledby="compose-title">
           <h1 id="compose-title">Prospect intake</h1>
           <p className="lede">
-            Guided intake for a public company site. Research (Olostep → Apify →
-            fixture), QA gate, then copy into Mazed KB and start a{" "}
-            <strong>video</strong> call where the agent sells BetterSales itself.
+            Demo lead defaults to{" "}
+            <strong>Florian Baraz</strong> /{" "}
+            <strong>florian@tulimoa.com</strong>. Consent required. Research
+            streams public URLs → signals → brief fields (LinkedIn scrapers not
+            primary).
           </p>
 
           <form className="form" onSubmit={onSubmit}>
-            <label className="field">
-              <span>Company URL</span>
-              <input
-                type="url"
-                required
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                placeholder="https://example-company.at"
-                autoComplete="url"
-              />
-            </label>
+            <fieldset className="mode-toggle">
+              <legend>Research mode</legend>
+              <label className="check inline">
+                <input
+                  type="radio"
+                  name="mode"
+                  checked={mode === "person"}
+                  onChange={() => setMode("person")}
+                />
+                <span>Person / lead (demo)</span>
+              </label>
+              <label className="check inline">
+                <input
+                  type="radio"
+                  name="mode"
+                  checked={mode === "company"}
+                  onChange={() => setMode("company")}
+                />
+                <span>Company URL</span>
+              </label>
+            </fieldset>
+
+            {mode === "person" ? (
+              <>
+                <div className="row">
+                  <label className="field">
+                    <span>Lead name</span>
+                    <input
+                      type="text"
+                      required
+                      value={leadName}
+                      onChange={(e) => setLeadName(e.target.value)}
+                      autoComplete="name"
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Lead email</span>
+                    <input
+                      type="email"
+                      required
+                      value={leadEmail}
+                      onChange={(e) => setLeadEmail(e.target.value)}
+                      autoComplete="email"
+                    />
+                  </label>
+                </div>
+                <label className="field">
+                  <span>Optional public company / site URL (not LinkedIn)</span>
+                  <input
+                    type="url"
+                    value={url}
+                    onChange={(e) => setUrl(e.target.value)}
+                    placeholder="https://tulimoa.com (optional)"
+                  />
+                </label>
+                <div className="focus-grid" role="group" aria-label="Research focus">
+                  <p className="focus-label">Signal focus</p>
+                  {FOCUS_OPTIONS.map((opt) => (
+                    <label key={opt.key} className="check">
+                      <input
+                        type="checkbox"
+                        checked={focus.includes(opt.key)}
+                        onChange={() => toggleFocus(opt.key)}
+                      />
+                      <span>{opt.label}</span>
+                    </label>
+                  ))}
+                </div>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={consent}
+                    onChange={(e) => setConsent(e.target.checked)}
+                    required
+                  />
+                  <span>
+                    I consent that my data (name, email, public-web research) may
+                    be used for this BetterSales demo research and Mazed video
+                    call (EU/AT)
+                  </span>
+                </label>
+              </>
+            ) : (
+              <>
+                <label className="field">
+                  <span>Company URL</span>
+                  <input
+                    type="url"
+                    required
+                    value={url}
+                    onChange={(e) => setUrl(e.target.value)}
+                    placeholder="https://example-company.at"
+                    autoComplete="url"
+                  />
+                </label>
+                <label className="field">
+                  <span>Company name override (optional)</span>
+                  <input
+                    type="text"
+                    value={companyName}
+                    onChange={(e) => setCompanyName(e.target.value)}
+                    placeholder="Correct scrape mistakes"
+                  />
+                </label>
+              </>
+            )}
 
             <div className="row">
-              <label className="field">
-                <span>Company name override (optional)</span>
-                <input
-                  type="text"
-                  value={companyName}
-                  onChange={(e) => setCompanyName(e.target.value)}
-                  placeholder="Correct scrape mistakes"
-                />
-              </label>
               <label className="field">
                 <span>Call language</span>
                 <select
@@ -258,17 +579,16 @@ export function IntakeApp() {
                   <option value="en">English (EN)</option>
                 </select>
               </label>
+              <label className="field">
+                <span>Seller notes (optional)</span>
+                <input
+                  type="text"
+                  value={sellerNotes}
+                  onChange={(e) => setSellerNotes(e.target.value)}
+                  placeholder="seller_supplied — not scraped"
+                />
+              </label>
             </div>
-
-            <label className="field">
-              <span>Seller notes (optional)</span>
-              <textarea
-                rows={2}
-                value={sellerNotes}
-                onChange={(e) => setSellerNotes(e.target.value)}
-                placeholder="Known pain, deal stage, contact role — seller_supplied, not scraped"
-              />
-            </label>
 
             <div className="row">
               <label className="field">
@@ -284,7 +604,7 @@ export function IntakeApp() {
                 />
               </label>
               <label className="field">
-                <span>ICP (sales-call businesses)</span>
+                <span>ICP</span>
                 <input
                   type="text"
                   value={icp}
@@ -306,7 +626,7 @@ export function IntakeApp() {
               />
               <span>
                 I confirm research uses public HTTP pages only (no login walls /
-                no personal lead lists)
+                LinkedIn scrapers not primary)
               </span>
             </label>
 
@@ -351,21 +671,65 @@ export function IntakeApp() {
                   disabled={!canMazed || sessionBusy}
                   onClick={startMcpSession}
                 >
-                  {sessionBusy
-                    ? "Starting…"
-                    : "Start Mazed video (MCP)"}
+                  {sessionBusy ? "Starting…" : "Start Mazed video (MCP)"}
                 </button>
               ) : (
                 <span className="btn call muted">
                   Set MAZED_EMBED_URL or MCP
                 </span>
               )}
+              {sessionId ? (
+                <button type="button" className="btn" onClick={pollSession}>
+                  Poll session constraints
+                </button>
+              ) : null}
             </div>
           </form>
 
           <p className="status" role="status">
             {status}
           </p>
+
+          {(busy || feed.length > 0) && (
+            <div className="activity-feed" aria-live="polite">
+              <h2>Live research feed</h2>
+              <p className="fine">
+                URLs fetched → extracted signals → brief fields (public web)
+              </p>
+              <ol className="feed-list">
+                {feed.map((item) => (
+                  <li key={item.id} className={`feed-item tone-${item.tone}`}>
+                    <span className="feed-time">
+                      {new Date(item.at).toLocaleTimeString("de-AT", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        second: "2-digit",
+                      })}
+                    </span>
+                    <span className="feed-title">{item.title}</span>
+                    {item.detail ? (
+                      <span className="feed-detail">{item.detail}</span>
+                    ) : null}
+                  </li>
+                ))}
+              </ol>
+              <div ref={feedEndRef} />
+            </div>
+          )}
+
+          {constraints.length > 0 ? (
+            <div className="constraints-box">
+              <h2>Mid-call constraints</h2>
+              <ul>
+                {constraints.map((c) => (
+                  <li key={c.id}>
+                    <strong>{c.summary}</strong>
+                    <div className="fine">{c.hardRule}</div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
 
           {payload?.warnings && payload.warnings.length > 0 ? (
             <ul className="warnings">
@@ -397,15 +761,42 @@ export function IntakeApp() {
           <section className="results" aria-live="polite">
             <div className="split">
               <article className="brief-panel">
-                <h2>Prospect brief</h2>
+                <h2>
+                  {brief.researchMode === "person"
+                    ? "Person brief"
+                    : "Prospect brief"}
+                </h2>
                 <p className="meta">
-                  {brief.companyName} · {brief.domain} · via{" "}
+                  {brief.leadName || brief.companyName}
+                  {brief.leadEmail ? ` · ${brief.leadEmail}` : ""} ·{" "}
+                  {brief.domain} · via{" "}
                   {payload?.provider || brief.researchProvider || "?"}
                   {brief.icp ? ` · ICP: ${brief.icp}` : ""}
                   {brief.language ? ` · lang: ${brief.language}` : ""}
                 </p>
+                {brief.consent ? (
+                  <>
+                    <h3>Consent</h3>
+                    <p className="muted-block">
+                      Granted {brief.consent.granted ? "yes" : "no"} ·{" "}
+                      {brief.consent.recordedAt} · {brief.consent.purpose}
+                    </p>
+                  </>
+                ) : null}
                 <h3>Summary</h3>
                 <p>{brief.summary}</p>
+                {brief.personSignals?.length ? (
+                  <>
+                    <h3>Inferred signals (confidence-labeled)</h3>
+                    <ul>
+                      {brief.personSignals.map((s) => (
+                        <li key={s.key}>
+                          <strong>{s.label}</strong> [{s.confidence}]: {s.value}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                ) : null}
                 <h3>Seller notes</h3>
                 <p className="muted-block">
                   {brief.sellerNotes ||
@@ -439,6 +830,7 @@ export function IntakeApp() {
                   <p className="fine">
                     No cold-dial from scraped numbers. Judge-initiated Mazed{" "}
                     <strong>video</strong> session only. AI disclosure first.
+                    Mobiles redacted.
                   </p>
                 </div>
                 <div className="mazed-box">

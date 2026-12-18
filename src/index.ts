@@ -10,11 +10,14 @@ import {
   handleMazedConfig,
   handleMazedMcpProbe,
   handleMazedSession,
+  handleMazedSessionPoll,
   handleQaGate,
   handleResearch,
   isApiError,
+  runResearch,
 } from "./server/handlers.js";
 import { isMazedMcpConfigured } from "./mazed/index.js";
+import type { ResearchProgressEvent } from "./research/progress.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3847);
@@ -51,6 +54,21 @@ app.post("/api/mazed/session", async (req, res) => {
   await send(res, await handleMazedSession(req.body ?? {}));
 });
 
+app.post("/api/mazed/session/poll", async (req, res) => {
+  await send(res, await handleMazedSessionPoll(req.body ?? {}));
+});
+
+app.get("/api/mazed/session/poll", async (req, res) => {
+  await send(
+    res,
+    await handleMazedSessionPoll({
+      sessionId: String(req.query.sessionId ?? ""),
+      agentId: req.query.agentId ? String(req.query.agentId) : undefined,
+      pushUpdates: req.query.pushUpdates !== "0",
+    }),
+  );
+});
+
 app.get("/api/compliance", (_req, res) => {
   void send(res, handleCompliance());
 });
@@ -65,6 +83,35 @@ app.post("/api/brief/qa-gate", (req, res) => {
 
 app.post("/api/research", async (req, res) => {
   await send(res, await handleResearch(req.body ?? {}));
+});
+
+app.post("/api/research/stream", async (req, res) => {
+  res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.flushHeaders?.();
+  const write = (payload: unknown) => {
+    res.write(`data: ${JSON.stringify(payload)}\n\n`);
+  };
+  const onProgress = (event: ResearchProgressEvent) => {
+    write({ kind: "progress", ...event });
+  };
+  try {
+    const result = await runResearch(req.body ?? {}, onProgress);
+    if (isApiError(result)) {
+      write({ kind: "error", error: result.error, status: result.status });
+    } else {
+      write({ kind: "done", ...result.data });
+    }
+  } catch (err) {
+    write({
+      kind: "error",
+      error: err instanceof Error ? err.message : String(err),
+      status: 500,
+    });
+  } finally {
+    res.end();
+  }
 });
 
 app.post("/api/brief/manual", async (req, res) => {

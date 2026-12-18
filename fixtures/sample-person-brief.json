@@ -1,0 +1,86 @@
+{
+  "companyName": "Florian Baraz",
+  "domain": "tulimoa.com",
+  "sources": [
+    {
+      "url": "https://tulimoa.com/",
+      "fetchedAt": "2026-12-18T15:00:00.000Z"
+    }
+  ],
+  "summary": "Offline person/lead fixture for Florian Baraz (florian@tulimoa.com). Public-web signals only; income deliberately unknown. Use for demo when live Olostep/Apify person scrape is unavailable. Consent must be recorded in Intake before research.",
+  "productsOrServices": [
+    "Hackathon / builder projects",
+    "Sales-call tooling interest (BetterSales demo)"
+  ],
+  "likelyPainPoints": [
+    "Need a fast public-source brief before a live demo call",
+    "Risk of pitching past stated budget constraints mid-call"
+  ],
+  "talkingPoints": [
+    "Consented lead demo: public pages → person signals (low confidence) → Mazed video",
+    "Listen for budget language — never pitch expensive vacation if they cannot afford it",
+    "BetterSales value: research → ProspectBrief → adaptive sales call"
+  ],
+  "suggestedOffer": "BetterSales — turns public company research into better sales calls — person/lead demo for Florian Baraz",
+  "complianceNotes": [
+    "AI disclosure required at call start",
+    "Public HTTP pages only",
+    "Judge/teammate Mazed video call — not cold outbound",
+    "Demo retention only; wipe brief on request",
+    "Explicit lead consent recorded before research",
+    "Person signals are labeled low/unknown confidence — never invent income",
+    "Fixture data — replace with live Olostep/Apify research in demo"
+  ],
+  "icp": "B2B sellers and teams that run sales calls (EU/AT)",
+  "researchProvider": "fixture",
+  "researchMode": "person",
+  "leadName": "Florian Baraz",
+  "leadEmail": "florian@tulimoa.com",
+  "consent": {
+    "granted": true,
+    "recordedAt": "2026-12-18T15:00:00.000Z",
+    "purpose": "Demo research + Mazed video call; public sources only (EU/AT)",
+    "leadName": "Florian Baraz",
+    "leadEmail": "florian@tulimoa.com"
+  },
+  "personSignals": [
+    {
+      "key": "income_level",
+      "label": "Income level",
+      "value": "unknown — never invent income; no high-confidence claim",
+      "confidence": "unknown",
+      "rationale": "EU/AT: income inferences must stay low-confidence or unknown"
+    },
+    {
+      "key": "job_profession",
+      "label": "Job / profession",
+      "value": "Builder / hackathon participant (fixture hypothesis)",
+      "confidence": "low",
+      "rationale": "Offline fixture — not verified employment"
+    },
+    {
+      "key": "personal_attitudes",
+      "label": "Personal attitudes",
+      "value": "Interested in practical AI sales demos (fixture hypothesis)",
+      "confidence": "low"
+    },
+    {
+      "key": "vegan",
+      "label": "Vegan / diet",
+      "value": "unknown — no explicit public statement found",
+      "confidence": "unknown"
+    },
+    {
+      "key": "bio",
+      "label": "Bio / organic interest",
+      "value": "unknown — no explicit public statement found",
+      "confidence": "unknown"
+    },
+    {
+      "key": "sustainability",
+      "label": "Sustainability",
+      "value": "unknown — no explicit public statement found",
+      "confidence": "unknown"
+    }
+  ]
+}

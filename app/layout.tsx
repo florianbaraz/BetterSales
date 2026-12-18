@@ -4,7 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "BetterSales — Intake → Mazed",
   description:
-    "Public company research → ProspectBrief → Mazed video self-sell for B2B sellers",
+    "Consented lead / company research → live feed → ProspectBrief → Mazed video self-sell",
 };
 
 export default function RootLayout({

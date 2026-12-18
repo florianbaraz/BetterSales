@@ -15,7 +15,7 @@ export type StoredBriefRecord = {
 };
 
 export type IntakeMeta = {
-  companyUrl: string;
+  companyUrl?: string;
   companyNameOverride?: string;
   language: "de" | "en";
   sellerNotes?: string;
@@ -23,6 +23,14 @@ export type IntakeMeta = {
   icp?: string;
   publicOnlyAcknowledged: boolean;
   forceFixture?: boolean;
+  /** person | company */
+  researchMode?: "company" | "person";
+  leadName?: string;
+  leadEmail?: string;
+  /** Explicit consent to use lead data for research + call. */
+  consentGranted?: boolean;
+  consentRecordedAt?: string;
+  researchFocus?: string[];
 };
 
 export interface BriefStore {

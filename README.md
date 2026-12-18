@@ -2,11 +2,11 @@
 
 **BetterSales** is a project for the **Grok Build Hackathon Vienna** (18 Dec 2026, Vienna).
 
-Public company URL → **Intake** → research (**Olostep** first, **Apify** fallback) → `ProspectBrief` → QA gate → **Mazed video** sales call that **sells BetterSales itself** to B2B sellers who run sales calls.
+**Person/lead demo (default Intake):** consented lead (**Florian Baraz** / **florian@tulimoa.com**) → live public-web research feed → person `ProspectBrief` → copy into Mazed KB → **Mazed video** call (self-sell / adaptive sales with budget listening).
 
-Default offer/ICP are parameterized (env or per-request) so the same pipeline can pitch other offers later — the hackathon demo defaults to self-sell + sales-call ICP. Mazed path is **video** (not voice-primary); MCP `start_session` mints a per-call join URL.
+Also supports classic **company URL** research (Olostep → Apify → fixture).
 
-EU/AT defaults: public HTTP sources only, AI disclosure first on call, no cold-dial from scraped numbers, source URLs always retained.
+EU/AT defaults: explicit consent before person research, public HTTP sources only (LinkedIn scrapers **not** primary), AI disclosure first, no cold-dial, mobiles redacted, income never invented (unknown/low confidence only).
 
 ## Quick start (local)
 
@@ -23,122 +23,80 @@ USE_FIXTURE=true npm run dev
 # or tick “Use offline fixture” in the Intake UI
 ```
 
-Express one-page demo (same APIs, legacy static UI):
-
-```bash
-npm run start:express  # http://127.0.0.1:3847
-```
-
-CLI:
-
-```bash
-npm run research -- https://example-company.at
-npm run research -- https://example.at --fixture
-```
-
 Quality check (no Olostep, Apify, or Mazed calls):
 
 ```bash
 npm run qa
 ```
 
-## Deploy on Vercel
+## Demo flow (Florian — person lead)
 
-1. Import `florianbaraz/BetterSales` in Vercel (framework: **Next.js**).
-2. Set environment variables (same names as `.env.example` — see table below). **Do not** commit secrets.
-3. Deploy. Region hint in `vercel.json`: `fra1` (EU).
-4. Open the deployment URL → Intake UI → research (fixture works without keys).
+1. Open Intake (`npm run dev`). Mode defaults to **Person / lead** with name **Florian Baraz** and email **florian@tulimoa.com**.
+2. Tick **consent** (data may be used for demo research + Mazed call) and **public-only** acknowledgment.
+3. Optionally choose signal focus (income, job, attitudes, vegan, bio, sustainability) and/or an optional public site URL (not LinkedIn).
+4. Click **Research** — watch the **Live research feed**: URLs fetched → extracts → inferred signals → brief fields (SSE via `POST /api/research/stream`).
+5. When **QA gate** passes: **Copy for Mazed KB** → paste into Mazed Canvas knowledge entry (`person-brief-florian` or similar).
+6. **Start Mazed video (MCP)** — join URL opens. Mid-call: **Poll session constraints** so budget language (e.g. “can't afford a vacation”) updates hard rules (agent instructions + KB hint when MCP allows).
+7. Agent must disclose as AI (DE), must not invent income, must not pitch expensive vacation if the lead cannot afford it.
 
-**Notes**
-
-- `FileBriefStore` writes to `/tmp/bettersales` on Vercel (ephemeral across cold starts). For durable multi-user storage, implement `BriefStore` against Postgres/Supabase (interface in `src/store/types.ts`).
-- Research / Mazed session routes use the Node.js runtime (`maxDuration` 60s on research).
-- Offline fixture mode works on Vercel when `USE_FIXTURE=true` or the Intake checkbox is ticked.
+Company mode: switch to **Company URL**, same copy → Mazed path.
 
 ## Environment (local + Vercel)
 
 | Variable | Purpose | Required for |
 | --- | --- | --- |
-| `OLOSTEP_API_KEY` | Preferred research (LLM extract scrape) | Live research |
-| `APIFY_TOKEN` | Fallback Website Content Crawler (≤5 pages, depth 1) | Live research fallback |
-| `MAZED_EMBED_URL` | Optional static share/embed URL from Mazed UI | Static video link |
-| `MAZED_MCP_TOKEN` | Bearer token for Mazed MCP | MCP session mint |
+| `OLOSTEP_API_KEY` | Preferred research (public page scrape) | Live research |
+| `APIFY_TOKEN` | Fallback Website Content Crawler (public sites; **not** LinkedIn-primary) | Live research fallback |
+| `MAZED_EMBED_URL` | Optional static share/embed URL | Static video link |
+| `MAZED_MCP_TOKEN` | Bearer token for Mazed MCP | MCP session / poll |
 | `MAZED_MCP_URL` | MCP endpoint (default `https://mcp.mazed.ai/mcp`) | Optional |
-| `MAZED_AGENT_ID` | Deployed agent id (`prj_…`) for MCP video join URLs | MCP session mint |
+| `MAZED_AGENT_ID` | Deployed agent id (`prj_…`) | MCP session mint |
+| `MAZED_KB_ID` | Optional KB for mid-call constraint text | Session bind hints |
 | `OFFER` / `ICP` | Defaults: BetterSales self-sell + sales-call businesses | Optional |
-| `USE_FIXTURE` | Force offline `fixtures/sample-brief.json` | Offline demos |
-| `BRIEF_STORE_DIR` | Override file-store directory | Optional |
-| `PORT` / `HOST` | Express bind only (default `3847` / `127.0.0.1`) | Express fallback |
+| `USE_FIXTURE` | Force offline fixtures | Offline demos |
 
-See `.env.example`. Never commit secrets. On Vercel, set these under Project → Settings → Environment Variables.
+Never commit `.env` or real API keys. Public GitHub repo.
 
-## Intake → Mazed flow
+## Research policy (person)
 
-1. Open Intake (`npm run dev` or Vercel URL).
-2. Fill **Company URL** (required), optional name override, language (DE/EN), seller notes, offer/ICP.
-3. Tick **public-only acknowledgment** (required).
-4. **Research** → ProspectBrief + sources + compliance card + **QA gate**.
-5. When QA gate passes: **Copy for Mazed KB** → paste into Mazed Canvas knowledge entry.
-6. **Start Mazed video (MCP)** (`POST /api/mazed/session`) or open a static embed if `MAZED_EMBED_URL` is set.
+- Derive candidate URLs from **email domain** (`tulimoa.com`) + optional public URL.
+- **Skip LinkedIn** URLs (ToS / login / EU risk). LinkedIn Apify is not primary; optional later only with a clear disclaimer.
+- Emit live progress: fetch start/ok/skip/fail → signal insights → brief fields.
+- Label all person signals with confidence (`unknown` / `low` / `medium`). Income is **never** medium/high; prefer `unknown`.
 
-## BriefStore
+## Mazed MCP (video + mid-call)
 
-Persistence is abstracted behind `BriefStore` (`src/store/types.ts`):
+- `POST /api/mazed/session` — per-call video join URL; initializes session bind state.
+- `POST /api/mazed/session/poll` — `mazed_get_session` transcript → detect budget constraints → push hard rules into agent draft (redeploy) + KB text hint when possible.
+- Copy-paste brief into KB remains the primary handoff before the call.
+- Agent instructions: DE AI disclosure first; adaptive sales; hard budget/vacation constraint listening.
 
-- **Now:** `FileBriefStore` — `data/last-brief.json` locally, `/tmp/bettersales` on Vercel.
-- **Later:** plug Supabase/Postgres by implementing `save` / `loadLast` / `loadById` / `clearLast` and swapping `getBriefStore()` (or env-selected factory).
+## API
 
-Records keep `ProspectBrief` plus intake metadata (`language`, `sellerNotes`, `publicOnlyAcknowledged`, …).
-
-## Mazed MCP (video)
-
-Mazed exposes a **streamable-HTTP** MCP server at `https://mcp.mazed.ai/mcp`. Put the Bearer token in `.env` / Vercel as `MAZED_MCP_TOKEN`. Never commit the token.
-
-With MCP you can list/create/update/deploy agents and start a **web/video** session that returns a **per-call join URL**. There is still **no MCP tool to write knowledge-base documents** — paste the prospect brief from Intake into the Mazed KB before the call.
+- `GET /api/health`
+- `POST /api/research` — company and/or person (`mode`, `leadName`, `leadEmail`, `consentGranted`, `researchFocus`, `publicOnlyAcknowledged`)
+- `POST /api/research/stream` — SSE: `progress` events then `done` payload
+- `GET /api/brief/last` · `POST /api/brief/qa-gate` · `POST /api/brief/manual`
+- `GET /api/mazed` · `GET /api/mazed/mcp`
+- `POST /api/mazed/session` · `POST|GET /api/mazed/session/poll`
 
 ## Modules
 
 | Path | Role |
 | --- | --- |
-| `app/` | Next.js App Router — Intake UI + API routes (Vercel) |
-| `src/server/handlers.ts` | Shared API handlers (Next + Express) |
-| `src/research/` | Olostep → Apify → fixture orchestrator |
-| `src/brief/` | Normalize `ProspectBrief` + Mazed markdown |
-| `src/compliance/` | Public-URL checks, strip personal contacts, DE/EN disclosure |
-| `src/mazed/` | Video checklist + Mazed MCP client |
-| `src/store/` | `BriefStore` interface + `FileBriefStore` |
-| `src/qa/` | Offline contract suite + pre-Mazed QA gate |
-| `src/demo/public/` | Express static Intake (fallback) |
-| `fixtures/sample-brief.json` | Offline brief (self-sell talking points) |
-
-## Still manual (Mazed KB)
-
-Until Mazed exposes a knowledge-write MCP tool:
-
-1. Create/configure agent in Canvas **or** via MCP (**video** trigger).
-2. Greeting: disclosure from Intake / `GET /api/mazed` must be first utterance; agent sells **BetterSales**.
-3. **Upload/replace** KB doc `prospect-brief-{company}` with copied markdown before each company.
-4. Deploy; keep the **video** channel.
-5. Set `MAZED_EMBED_URL` **or** `MAZED_AGENT_ID` + `MAZED_MCP_TOKEN` for MCP join URLs.
-6. Between prospects: wipe/swap KB to avoid cross-contamination.
-
-## API
-
-- `GET /api/health` — key presence + default offer/ICP + store mode  
-- `POST /api/research` — `{ url, offer?, icp?, forceFixture?, companyNameOverride?, language?, sellerNotes?, publicOnlyAcknowledged: true }`  
-- `GET /api/brief/last` — last stored brief + markdown + QA gate  
-- `POST /api/brief/qa-gate` — evaluate a brief against the pre-Mazed gate  
-- `GET /api/mazed` — checklist, disclosure, embed URL, MCP flags (`preferredChannel: "video"`)  
-- `GET /api/mazed/mcp` — MCP tool names + agents (needs `MAZED_MCP_TOKEN`)  
-- `POST /api/mazed/session` — mint per-session **video** join URL (needs MCP + `MAZED_AGENT_ID`)  
-- `POST /api/brief/manual` — paste a full `ProspectBrief` if scrape fails  
+| `app/` | Next.js Intake UI + API (incl. research SSE) |
+| `src/research/person.ts` | Person/lead public-web research |
+| `src/research/progress.ts` | Live activity event types |
+| `src/session/constraints.ts` | Mid-call budget / vacation constraint detection |
+| `src/mazed/session-bind.ts` | Poll session → update agent/KB hints |
+| `fixtures/sample-person-brief.json` | Offline Florian person brief |
 
 ## Compliance (demo)
 
-- Public pages only; crawl capped (Olostep homepage / Apify depth 1 ≤5 pages).
-- Show sources on UI; ephemeral brief via `BriefStore` (file today).
-- AI disclosure first; no cold outbound to scraped phones (§ 174 TKG 2021).
-- Judges/teammates only via Mazed video session.
+- Consent recorded before person research.
+- Public pages only; LinkedIn not primary.
+- AI disclosure first; no cold outbound (§ 174 TKG 2021); mobiles redacted.
+- Never invent high-confidence income.
 
 ## License
 
