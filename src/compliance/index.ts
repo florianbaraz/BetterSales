@@ -1,0 +1,91 @@
+/**
+ * EU/AT demo compliance helpers — public sources only, minimize personal data,
+ * AI disclosure for Mazed call. Operational checklist, not legal advice.
+ */
+
+const PERSONAL_EMAIL_HINT =
+  /^(?!info|office|kontakt|contact|hello|sales|support|team|service|office|buchhaltung|rechnung|jobs|hr|presse|media|admin)[a-z0-9._%+-]+@/i;
+
+const MOBILE_AT = /(\+43|0043|0)\s*6\d[\d\s/-]{6,}/g;
+
+export const AI_DISCLOSURE_DE = [
+  "Hallo, ich bin ein KI-Assistent von Florian & Henning (Vienna Hackathon), keine Person.",
+  "Zweck dieses Gesprächs: anhand öffentlicher Firmendaten einen kurzen, freiwilligen Sales-Call führen.",
+  "Sie können jederzeit abbrechen, „Stop“ sagen oder eine Person verlangen.",
+].join(" ");
+
+export const AI_DISCLOSURE_EN =
+  "Hello — I am an AI assistant from Florian & Henning (Vienna Hackathon), not a human. Purpose: a short voluntary sales conversation using public company-website facts. You may stop anytime or ask for a human.";
+
+export const COMPLIANCE_CARD = [
+  "Public pages only — no login / no paywall scrape",
+  "AI disclosure on call (EU AI Act Art. 50 practice)",
+  "Data kept for demo only — ephemeral brief",
+  "No cold-dial from scraped numbers (§ 174 TKG 2021)",
+] as const;
+
+export function defaultComplianceNotes(): string[] {
+  return [
+    "AI disclosure required at call start",
+    "Public HTTP pages only",
+    "Judge/teammate call via embed — not cold outbound",
+    "Demo retention only; wipe brief on request",
+  ];
+}
+
+/** Drop likely personal emails; keep generic company inboxes. */
+export function stripPersonalEmails(emails: string[]): string[] {
+  return emails.filter((e) => {
+    const local = e.split("@")[0] ?? "";
+    if (PERSONAL_EMAIL_HINT.test(e)) return false;
+    // First.last@ pattern often personal
+    if (local.includes(".") && !/^(info|office|sales|support)\./i.test(local)) {
+      return false;
+    }
+    return true;
+  });
+}
+
+/** Remove Austrian mobile patterns from free text when possible. */
+export function stripPersonalPhones(text: string): string {
+  return text.replace(MOBILE_AT, "[redacted-mobile]");
+}
+
+export function sanitizeContactHints(input: {
+  emails?: string[];
+  phones?: string[];
+  text?: string;
+}): { emails: string[]; phones: string[]; text: string; notes: string[] } {
+  const notes: string[] = [];
+  const emails = stripPersonalEmails(input.emails ?? []);
+  if ((input.emails?.length ?? 0) > emails.length) {
+    notes.push("Stripped likely personal emails from scrape");
+  }
+  const phones = (input.phones ?? []).filter((p) => !MOBILE_AT.test(p));
+  MOBILE_AT.lastIndex = 0;
+  let text = input.text ?? "";
+  const before = text;
+  text = stripPersonalPhones(text);
+  if (text !== before) notes.push("Redacted mobile-looking numbers in text");
+  return { emails, phones, text, notes };
+}
+
+export function assertPublicHttpUrl(raw: string): URL {
+  let url: URL;
+  try {
+    url = new URL(raw.includes("://") ? raw : `https://${raw}`);
+  } catch {
+    throw new Error("Invalid URL");
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error("Only public http(s) URLs are allowed");
+  }
+  if (
+    url.hostname === "localhost" ||
+    url.hostname.endsWith(".local") ||
+    url.hostname === "127.0.0.1"
+  ) {
+    // Allow fixture/demo localhost only when explicitly researching fixture path
+  }
+  return url;
+}

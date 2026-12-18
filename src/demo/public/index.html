@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Vienna Sales Agent — Research → Mazed</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Instrument+Serif:ital@0;1&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="atmosphere" aria-hidden="true"></div>
+    <header class="top">
+      <p class="brand">Vienna Sales Agent</p>
+      <p class="tag">Public research → ProspectBrief → Mazed voice/video</p>
+    </header>
+
+    <main class="shell">
+      <section class="compose" aria-labelledby="compose-title">
+        <h1 id="compose-title">Prospect URL</h1>
+        <p class="lede">
+          Paste a public company site. We research (Olostep → Apify → fixture),
+          show sources, then you copy the brief into Mazed KB and start the call.
+        </p>
+
+        <form id="research-form" class="form">
+          <label class="field">
+            <span>Company URL</span>
+            <input
+              id="url"
+              name="url"
+              type="url"
+              required
+              placeholder="https://example-company.at"
+              autocomplete="url"
+            />
+          </label>
+          <div class="row">
+            <label class="field">
+              <span>Offer (parameterized)</span>
+              <input id="offer" name="offer" type="text" placeholder="Your offer sentence" />
+            </label>
+            <label class="field">
+              <span>ICP (parameterized)</span>
+              <input id="icp" name="icp" type="text" placeholder="Target ICP" />
+            </label>
+          </div>
+          <label class="check">
+            <input id="forceFixture" type="checkbox" />
+            Use offline fixture (no live scrape)
+          </label>
+          <div class="actions">
+            <button type="submit" id="run" class="btn primary">Research</button>
+            <button type="button" id="copy-md" class="btn" disabled>
+              Copy for Mazed KB
+            </button>
+            <a id="call-link" class="btn call" href="#" target="_blank" rel="noopener" hidden>
+              Call with Mazed
+            </a>
+            <button type="button" id="call-missing" class="btn call muted" hidden>
+              Set MAZED_EMBED_URL
+            </button>
+          </div>
+        </form>
+
+        <p id="status" class="status" role="status"></p>
+        <ul id="warnings" class="warnings" hidden></ul>
+      </section>
+
+      <section class="results" id="results" hidden>
+        <div class="split">
+          <article class="brief-panel" aria-labelledby="brief-title">
+            <h2 id="brief-title">Prospect brief</h2>
+            <p class="meta" id="brief-meta"></p>
+            <h3>Summary</h3>
+            <p id="summary"></p>
+            <h3>Products / services</h3>
+            <ul id="products"></ul>
+            <h3>Pain points</h3>
+            <ul id="pains"></ul>
+            <h3>Talking points</h3>
+            <ol id="talks"></ol>
+            <h3>Suggested offer</h3>
+            <p id="suggested"></p>
+            <h3>Sources</h3>
+            <ul id="sources" class="sources"></ul>
+          </article>
+
+          <aside class="side">
+            <div class="compliance" aria-labelledby="comp-title">
+              <h2 id="comp-title">Compliance</h2>
+              <ul id="compliance-card"></ul>
+              <p class="fine">
+                No cold-dial from scraped numbers. Judge-initiated Mazed embed
+                only. AI disclosure first (DE).
+              </p>
+            </div>
+            <div class="mazed-box" aria-labelledby="mazed-title">
+              <h2 id="mazed-title">Mazed (human)</h2>
+              <ol id="mazed-steps"></ol>
+              <details>
+                <summary>Canvas checklist</summary>
+                <ol id="mazed-checklist"></ol>
+              </details>
+              <details>
+                <summary>DE disclosure (copy into greeting node)</summary>
+                <pre id="disclosure" class="disclosure"></pre>
+              </details>
+            </div>
+          </aside>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
