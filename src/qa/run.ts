@@ -158,6 +158,8 @@ const checks: Check[] = [
         facts: {
           companyName: "QA GmbH",
           summary: "Öffentliche Produktseite für Sensorik.",
+          markdownSnippet: "ROHTEXT-MARKER langer Seitenausschnitt der nicht in die Summary darf.",
+          impressumHints: "Impressum-Rohtext",
           productsOrServices: ["Sensorik"],
           talkingPoints: ["Eins", "Zwei", "Drei", "Vier", "Fünf"],
           likelyPainPoints: [],
@@ -166,6 +168,9 @@ const checks: Check[] = [
         researchProvider: "manual",
       });
       assert.deepEqual(brief.talkingPoints, ["Eins", "Zwei", "Drei"]);
+      assert.equal(brief.summary, "Öffentliche Produktseite für Sensorik.");
+      assert.equal(brief.summary.includes("ROHTEXT-MARKER"), false);
+      assert.equal(brief.summary.includes("Impressum-Rohtext"), false);
       assert.equal(brief.sources.length, 2);
       assert.equal(brief.domain, "qa.example.at");
       assert.ok(brief.likelyPainPoints.length >= 1);
@@ -182,6 +187,18 @@ const checks: Check[] = [
       assert.equal(assertPublicHttpUrl("http://example.at/a").protocol, "http:");
       assert.throws(() => assertPublicHttpUrl("file:///C:/Windows"), /http\(s\)/);
       assert.throws(() => assertPublicHttpUrl("http://"), /Invalid URL/);
+      for (const blocked of [
+        "http://127.0.0.1",
+        "http://10.1.2.3",
+        "http://192.168.1.10/admin",
+        "http://172.16.0.1",
+        "http://169.254.169.254",
+        "http://localhost:3847",
+        "http://printer.local",
+        "http://[::1]/",
+      ]) {
+        assert.throws(() => assertPublicHttpUrl(blocked), /Private or local/);
+      }
     },
   },
   {
@@ -275,6 +292,10 @@ const checks: Check[] = [
       await assert.rejects(
         () => researchCompany({ url: "http://" }),
         /Invalid URL/,
+      );
+      await assert.rejects(
+        () => researchCompany({ url: "http://127.0.0.1" }),
+        /Private or local/,
       );
       await assert.rejects(
         () => researchCompany({ url: "file:///C:/Windows" }),
@@ -374,7 +395,7 @@ async function main(): Promise<void> {
 
   console.log("BetterSales QA — offline contract only");
   console.log(
-    "Skips live Olostep, Apify, and Mazed. Private-IP blocking is not part of this gate.",
+    "Skips live Olostep, Apify, and Mazed. Local and private URLs are rejected.",
   );
 
   try {

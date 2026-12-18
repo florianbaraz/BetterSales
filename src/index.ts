@@ -18,7 +18,7 @@ import { isMazedMcpConfigured } from "./mazed/index.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3847);
-const HOST = process.env.HOST || "0.0.0.0";
+const HOST = process.env.HOST || "127.0.0.1";
 
 const app = express();
 app.use(express.json({ limit: "1mb" }));
