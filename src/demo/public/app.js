@@ -28,13 +28,13 @@ function list(el, items, ordered = false) {
 }
 
 function setCallButton(embedUrl) {
-  if (embedUrl) {
-    callLink.hidden = false;
+  const hasEmbed = Boolean(embedUrl && embedUrl !== "#");
+  callLink.hidden = !hasEmbed;
+  callMissing.hidden = hasEmbed;
+  if (hasEmbed) {
     callLink.href = embedUrl;
-    callMissing.hidden = true;
   } else {
-    callLink.hidden = true;
-    callMissing.hidden = false;
+    callLink.removeAttribute("href");
   }
 }
 
