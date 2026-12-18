@@ -38,11 +38,40 @@ export async function loadFixtureBrief(
   };
 }
 
+function applyIntakeOverrides(
+  brief: ProspectBrief,
+  input: {
+    companyNameOverride?: string;
+    language?: "de" | "en";
+    sellerNotes?: string;
+    offer?: string;
+    icp?: string;
+  },
+): ProspectBrief {
+  const override = input.companyNameOverride?.trim();
+  if (override) {
+    brief.companyName = override;
+  }
+  if (input.language) brief.language = input.language;
+  const notes = input.sellerNotes?.trim();
+  if (notes) brief.sellerNotes = notes;
+  // Refresh personalized offer line when name/offer/ICP changed via intake
+  if (override || input.offer || input.icp) {
+    const params = getOfferParams({ offer: input.offer, icp: input.icp });
+    if (input.icp?.trim()) brief.icp = params.icp;
+    brief.suggestedOffer = `${params.offer} — angepasst an ${brief.companyName} (${brief.icp ?? params.icp})`;
+  }
+  return ProspectBriefSchema.parse(brief);
+}
+
 export async function researchCompany(input: {
   url: string;
   offer?: string;
   icp?: string;
   forceFixture?: boolean;
+  companyNameOverride?: string;
+  language?: "de" | "en";
+  sellerNotes?: string;
 }): Promise<ResearchResult> {
   const offerParams = getOfferParams({ offer: input.offer, icp: input.icp });
   const warnings: string[] = [];
@@ -51,9 +80,24 @@ export async function researchCompany(input: {
     process.env.USE_FIXTURE === "true" ||
     process.env.USE_FIXTURE === "1";
 
+  const finish = (result: ResearchResult): ResearchResult => ({
+    ...result,
+    brief: applyIntakeOverrides(result.brief, {
+      companyNameOverride: input.companyNameOverride,
+      language: input.language,
+      sellerNotes: input.sellerNotes,
+      offer: input.offer,
+      icp: input.icp,
+    }),
+  });
+
   if (forceFixture) {
     const brief = await loadFixtureBrief(offerParams);
-    return { brief, provider: "fixture", warnings: ["USE_FIXTURE=true"] };
+    return finish({
+      brief,
+      provider: "fixture",
+      warnings: ["USE_FIXTURE=true"],
+    });
   }
 
   const parsed = assertPublicHttpUrl(input.url);
@@ -72,12 +116,12 @@ export async function researchCompany(input: {
         offerParams,
         researchProvider: "olostep",
       });
-      return {
+      return finish({
         brief,
         provider: "olostep",
         warnings,
         rawPreview: result.markdownPreview,
-      };
+      });
     } catch (err) {
       warnings.push(
         `Olostep failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -98,12 +142,12 @@ export async function researchCompany(input: {
         researchProvider: "apify",
         extraComplianceNotes: ["Apify fallback crawl (depth 1, ≤5 pages)"],
       });
-      return {
+      return finish({
         brief,
         provider: "apify",
         warnings,
         rawPreview: result.markdownPreview,
-      };
+      });
     } catch (err) {
       warnings.push(
         `Apify failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -124,5 +168,5 @@ export async function researchCompany(input: {
     ...brief.sources,
   ];
   brief.summary = `[Offline fixture — live scrape unavailable] Requested: ${startUrl}. ${brief.summary}`;
-  return { brief, provider: "fixture", warnings };
+  return finish({ brief, provider: "fixture", warnings });
 }

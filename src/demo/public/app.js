@@ -6,11 +6,16 @@ const copyBtn = document.getElementById("copy-md");
 const callLink = document.getElementById("call-link");
 const callMcpBtn = document.getElementById("call-mcp");
 const callMissing = document.getElementById("call-missing");
+const qaGateEl = document.getElementById("qa-gate");
+const qaStatusEl = document.getElementById("qa-status");
+const qaErrorsEl = document.getElementById("qa-errors");
+const qaWarningsEl = document.getElementById("qa-warnings");
 
 let lastMarkdown = "";
 let mazedConfig = null;
+let qaCanStart = false;
 
-function list(el, items, ordered = false) {
+function list(el, items) {
   el.innerHTML = "";
   for (const item of items) {
     const li = document.createElement("li");
@@ -34,25 +39,47 @@ function setCallButton(embedUrl, mcp = null) {
   callLink.hidden = !hasEmbed;
   callMcpBtn.hidden = hasEmbed || !canMcp;
   callMissing.hidden = hasEmbed || canMcp;
+
+  const allow = qaCanStart;
+  copyBtn.disabled = !(lastMarkdown && allow);
   if (hasEmbed) {
-    callLink.href = embedUrl;
+    callLink.href = allow ? embedUrl : "#";
+    callLink.classList.toggle("muted", !allow);
+    callLink.style.pointerEvents = allow ? "" : "none";
   } else {
     callLink.removeAttribute("href");
   }
+  callMcpBtn.disabled = !allow;
+}
+
+function renderQaGate(gate) {
+  qaGateEl.hidden = false;
+  qaCanStart = Boolean(gate?.canStartMazed);
+  qaStatusEl.textContent = qaCanStart
+    ? "QA gate passed — Copy for Mazed / Start session enabled"
+    : "QA gate blocked — fix errors before Mazed handoff";
+  qaStatusEl.className = `qa-status ${qaCanStart ? "pass" : "fail"}`;
+  list(qaErrorsEl, gate?.errors || []);
+  list(qaWarningsEl, gate?.warnings || []);
 }
 
 function renderBrief(payload) {
-  const { brief, markdown, complianceCard, mazed, provider, warnings } = payload;
+  const { brief, markdown, complianceCard, mazed, provider, warnings, qaGate } =
+    payload;
   lastMarkdown = markdown || "";
   mazedConfig = mazed;
   results.hidden = false;
-  copyBtn.disabled = !lastMarkdown;
+
+  renderQaGate(qaGate || { canStartMazed: false, errors: ["No QA gate"], warnings: [] });
 
   document.getElementById("brief-meta").textContent =
     `${brief.companyName} · ${brief.domain} · via ${provider || brief.researchProvider || "?"}` +
-    (brief.icp ? ` · ICP: ${brief.icp}` : "");
+    (brief.icp ? ` · ICP: ${brief.icp}` : "") +
+    (brief.language ? ` · lang: ${brief.language}` : "");
   document.getElementById("summary").textContent = brief.summary;
   document.getElementById("suggested").textContent = brief.suggestedOffer;
+  document.getElementById("seller-notes-out").textContent =
+    brief.sellerNotes || "(none — seller_supplied notes optional)";
   list(document.getElementById("products"), brief.productsOrServices);
   list(document.getElementById("pains"), brief.likelyPainPoints);
   list(document.getElementById("talks"), brief.talkingPoints);
@@ -61,8 +88,9 @@ function renderBrief(payload) {
   list(document.getElementById("compliance-card"), complianceCard || []);
   list(document.getElementById("mazed-steps"), mazed?.humanSteps || []);
   list(document.getElementById("mazed-checklist"), mazed?.canvasChecklist || []);
+  const lang = brief.language || "de";
   document.getElementById("disclosure").textContent =
-    mazed?.disclosureDe || "";
+    lang === "en" ? mazed?.disclosureEn || "" : mazed?.disclosureDe || "";
 
   setCallButton(mazed?.embedUrl || null, mazed?.mcp || null);
 
@@ -83,8 +111,6 @@ async function bootstrap() {
     ]);
     if (health.offer?.offer) document.getElementById("offer").placeholder = health.offer.offer;
     if (health.offer?.icp) document.getElementById("icp").placeholder = health.offer.icp;
-    document.getElementById("offer").value = "";
-    document.getElementById("icp").value = "";
     mazedConfig = mazed;
     setCallButton(mazed.embedUrl, mazed.mcp);
     const mcpBit = health.mazedMcp
@@ -92,7 +118,7 @@ async function bootstrap() {
         ? "MCP✓"
         : "MCP(no agent)"
       : "MCP—";
-    statusEl.textContent = `Ready · Olostep ${health.olostep ? "✓" : "—"} · Apify ${health.apify ? "✓" : "—"} · Mazed embed ${health.mazedEmbed ? "✓" : "—"} · ${mcpBit}`;
+    statusEl.textContent = `Ready · store ${health.store || "file"} · Olostep ${health.olostep ? "✓" : "—"} · Apify ${health.apify ? "✓" : "—"} · Mazed embed ${health.mazedEmbed ? "✓" : "—"} · ${mcpBit}`;
   } catch {
     statusEl.textContent = "Server unreachable";
   }
@@ -100,14 +126,23 @@ async function bootstrap() {
 
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (!document.getElementById("publicOnly").checked) {
+    statusEl.textContent = "Acknowledge public-only research before continuing";
+    return;
+  }
   statusEl.textContent = "Researching public pages…";
   warningsEl.hidden = true;
   copyBtn.disabled = true;
+  qaCanStart = false;
   const body = {
     url: document.getElementById("url").value.trim(),
+    companyNameOverride: document.getElementById("companyName").value.trim() || undefined,
+    language: document.getElementById("language").value || "de",
+    sellerNotes: document.getElementById("sellerNotes").value.trim() || undefined,
     offer: document.getElementById("offer").value.trim() || undefined,
     icp: document.getElementById("icp").value.trim() || undefined,
     forceFixture: document.getElementById("forceFixture").checked,
+    publicOnlyAcknowledged: true,
   };
   try {
     const res = await fetch("/api/research", {
@@ -125,7 +160,7 @@ form.addEventListener("submit", async (e) => {
 });
 
 copyBtn.addEventListener("click", async () => {
-  if (!lastMarkdown) return;
+  if (!lastMarkdown || !qaCanStart) return;
   try {
     await navigator.clipboard.writeText(lastMarkdown);
     statusEl.textContent = "Brief markdown copied — paste into Mazed KB";
@@ -135,7 +170,8 @@ copyBtn.addEventListener("click", async () => {
 });
 
 callMcpBtn.addEventListener("click", async () => {
-    statusEl.textContent = "Starting Mazed video session via MCP…";
+  if (!qaCanStart) return;
+  statusEl.textContent = "Starting Mazed video session via MCP…";
   callMcpBtn.disabled = true;
   try {
     const res = await fetch("/api/mazed/session", {
@@ -147,11 +183,12 @@ callMcpBtn.addEventListener("click", async () => {
     if (!res.ok) throw new Error(data.error || res.statusText);
     if (!data.joinUrl) throw new Error("No joinUrl from Mazed MCP");
     window.open(data.joinUrl, "_blank", "noopener");
-    statusEl.textContent = "Mazed video session opened — join URL is per-call (not a static embed)";
+    statusEl.textContent =
+      "Mazed video session opened — join URL is per-call (not a static embed)";
   } catch (err) {
     statusEl.textContent = err instanceof Error ? err.message : String(err);
   } finally {
-    callMcpBtn.disabled = false;
+    callMcpBtn.disabled = !qaCanStart;
   }
 });
 

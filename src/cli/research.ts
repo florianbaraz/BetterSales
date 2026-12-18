@@ -1,7 +1,7 @@
 import "dotenv/config";
 import { briefToMazedMarkdown } from "../brief/index.js";
 import { researchCompany } from "../research/index.js";
-import { saveBrief } from "../store.js";
+import { saveBrief } from "../store/index.js";
 
 const url = process.argv[2];
 if (!url) {

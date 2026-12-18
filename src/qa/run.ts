@@ -9,7 +9,8 @@
  * Any fetch during this process fails the run.
  */
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { briefToMazedMarkdown, buildProspectBrief } from "../brief/index.js";
@@ -24,7 +25,9 @@ import {
 } from "../compliance/index.js";
 import { isMazedMcpConfigured } from "../mazed/mcp.js";
 import { loadFixtureBrief, researchCompany } from "../research/index.js";
+import { FileBriefStore } from "../store/file-store.js";
 import { ProspectBriefSchema, type ProspectBrief } from "../types.js";
+import { evaluateBriefQaGate } from "./gate.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE_PATH = path.resolve(__dirname, "../../fixtures/sample-brief.json");
@@ -283,6 +286,83 @@ const checks: Check[] = [
     name: "Mazed MCP stays unconfigured when no token is set",
     async run() {
       assert.equal(isMazedMcpConfigured(), false);
+    },
+  },
+  {
+    name: "QA gate passes fixture and blocks empty talking points",
+    async run() {
+      const brief = ProspectBriefSchema.parse(
+        JSON.parse(await readFile(FIXTURE_PATH, "utf8")),
+      );
+      const pass = evaluateBriefQaGate(brief, {
+        publicOnlyAcknowledged: true,
+      });
+      assert.equal(pass.ok, true);
+      assert.equal(pass.canStartMazed, true);
+
+      const blocked = evaluateBriefQaGate(
+        { ...brief, talkingPoints: [] },
+        { publicOnlyAcknowledged: true },
+      );
+      assert.equal(blocked.ok, false);
+      assert.equal(blocked.canStartMazed, false);
+      assert.ok(blocked.errors.some((e) => /talking point/i.test(e)));
+
+      const noAck = evaluateBriefQaGate(brief, {
+        publicOnlyAcknowledged: false,
+      });
+      assert.equal(noAck.canStartMazed, false);
+    },
+  },
+  {
+    name: "FileBriefStore round-trips brief + intake meta",
+    async run() {
+      const dir = await mkdtemp(path.join(tmpdir(), "bettersales-qa-"));
+      try {
+        const store = new FileBriefStore(dir);
+        const brief = ProspectBriefSchema.parse(
+          JSON.parse(await readFile(FIXTURE_PATH, "utf8")),
+        );
+        const saved = await store.save(brief, {
+          companyUrl: "https://beispiel-technik.example.at/",
+          language: "de",
+          publicOnlyAcknowledged: true,
+          sellerNotes: "Judge demo — seller_supplied",
+        });
+        assert.ok(saved.id);
+        const loaded = await store.loadLast();
+        assert.ok(loaded);
+        assert.equal(loaded.brief.companyName, brief.companyName);
+        assert.equal(loaded.intake?.sellerNotes, "Judge demo — seller_supplied");
+        assert.equal(loaded.intake?.publicOnlyAcknowledged, true);
+        await store.clearLast();
+        assert.equal(await store.loadLast(), null);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+  },
+  {
+    name: "intake overrides company name, language, and seller notes",
+    async run() {
+      const result = await researchCompany({
+        url: "https://override.example.at",
+        forceFixture: true,
+        companyNameOverride: "Override GmbH",
+        language: "en",
+        sellerNotes: "Role: Head of Sales",
+        offer: "Override offer",
+        icp: "Override icp",
+      });
+      assert.equal(result.brief.companyName, "Override GmbH");
+      assert.equal(result.brief.language, "en");
+      assert.equal(result.brief.sellerNotes, "Role: Head of Sales");
+      assert.match(result.brief.suggestedOffer, /Override offer/);
+      assert.match(result.brief.suggestedOffer, /Override GmbH/);
+      const md = briefToMazedMarkdown(result.brief);
+      assert.match(md, /seller_supplied/);
+      assert.match(md, /Head of Sales/);
+      assert.match(md, /AI disclosure \(EN\)/);
     },
   },
 ];
