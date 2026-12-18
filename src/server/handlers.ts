@@ -14,7 +14,12 @@ import {
   pollAndBindSession,
 } from "../mazed/session-bind.js";
 import { evaluateBriefQaGate } from "../qa/gate.js";
-import { getOfferParams, researchIntake } from "../research/index.js";
+import {
+  getOfferParams,
+  isExplicitUseFixture,
+  researchIntake,
+} from "../research/index.js";
+import { hasXaiKey, xaiConfig } from "../research/enrich.js";
 import type { ResearchProgressSink } from "../research/progress.js";
 import {
   loadLastBrief,
@@ -48,6 +53,11 @@ export function healthPayload() {
     ok: true,
     olostep: Boolean(process.env.OLOSTEP_API_KEY?.trim()),
     apify: Boolean(process.env.APIFY_TOKEN?.trim()),
+    /** Grok/xAI key present → LLM enrichment after scrape (else keyword heuristic). */
+    xai: hasXaiKey(),
+    xaiModel: hasXaiKey() ? xaiConfig().model : null,
+    /** True only when USE_FIXTURE is explicitly true|1 (never from unset/false). */
+    useFixture: isExplicitUseFixture(false),
     mazedEmbed: Boolean(process.env.MAZED_EMBED_URL?.trim()),
     mazedMcp: isMazedMcpConfigured(),
     mazedAgent: Boolean(getConfiguredMazedAgentId()),
@@ -176,6 +186,7 @@ export type ResearchBody = {
   leadName?: string;
   leadEmail?: string;
   consentGranted?: boolean;
+  productSold?: string;
   offer?: string;
   icp?: string;
   forceFixture?: boolean;
@@ -254,9 +265,10 @@ export async function runResearch(
       leadName: leadName || undefined,
       leadEmail: leadEmail || undefined,
       consentGranted: Boolean(body.consentGranted),
+      productSold: body.productSold,
       offer: body.offer,
       icp: body.icp,
-      forceFixture: Boolean(body.forceFixture),
+      forceFixture: body.forceFixture === true,
       companyNameOverride: body.companyNameOverride,
       language,
       sellerNotes: body.sellerNotes,
@@ -269,10 +281,11 @@ export async function runResearch(
       companyNameOverride: body.companyNameOverride?.trim() || undefined,
       language,
       sellerNotes: body.sellerNotes?.trim() || undefined,
+      productSold: body.productSold?.trim() || undefined,
       offer: body.offer?.trim() || undefined,
       icp: body.icp?.trim() || undefined,
       publicOnlyAcknowledged: true,
-      forceFixture: Boolean(body.forceFixture),
+      forceFixture: body.forceFixture === true,
       researchMode: mode,
       leadName: leadName || undefined,
       leadEmail: leadEmail || undefined,
@@ -335,6 +348,7 @@ export async function handleManualBrief(body: {
           companyNameOverride: body.intake.companyNameOverride,
           language: body.intake.language === "en" ? "en" : "de",
           sellerNotes: body.intake.sellerNotes,
+          productSold: body.intake.productSold,
           offer: body.intake.offer,
           icp: body.intake.icp,
           publicOnlyAcknowledged: Boolean(body.intake.publicOnlyAcknowledged),

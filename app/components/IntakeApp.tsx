@@ -24,6 +24,16 @@ type PersonSignal = {
   value: string;
   confidence: string;
   rationale?: string;
+  evidence?: { url: string; quote: string }[];
+};
+
+type Enrichment = {
+  provider: "xai" | "heuristic" | "fixture";
+  model?: string;
+  identityMatch: "strong" | "likely" | "weak" | "none";
+  identityNote?: string;
+  incomeBand: { band: string; confidence: string; basis: string };
+  sourcesConsidered: number;
 };
 
 type Brief = {
@@ -39,6 +49,7 @@ type Brief = {
   icp?: string;
   language?: "de" | "en";
   sellerNotes?: string;
+  productSold?: string;
   researchProvider?: string;
   researchMode?: "company" | "person";
   leadName?: string;
@@ -49,6 +60,7 @@ type Brief = {
     purpose: string;
   };
   personSignals?: PersonSignal[];
+  enrichment?: Enrichment;
 };
 
 type ResearchPayload = {
@@ -64,6 +76,9 @@ type ResearchPayload = {
 type Health = {
   olostep?: boolean;
   apify?: boolean;
+  xai?: boolean;
+  xaiModel?: string | null;
+  useFixture?: boolean;
   mazedEmbed?: boolean;
   mazedMcp?: boolean;
   mazedAgent?: boolean;
@@ -74,7 +89,15 @@ type Health = {
 type FeedItem = {
   id: string;
   at: string;
-  tone: "info" | "ok" | "warn" | "signal" | "field" | "policy" | "query";
+  tone:
+    | "info"
+    | "ok"
+    | "warn"
+    | "signal"
+    | "field"
+    | "policy"
+    | "query"
+    | "enrich";
   title: string;
   detail?: string;
   href?: string;
@@ -82,6 +105,7 @@ type FeedItem = {
 
 const DEMO_LEAD_NAME = "Florian Baraz";
 const DEMO_LEAD_EMAIL = "florian@tulimoa.com";
+const DEMO_PRODUCT_SOLD = "Automated sales agent (BetterSales)";
 
 const FOCUS_OPTIONS: Array<{ key: string; label: string }> = [
   { key: "income_level", label: "Income level (low-confidence only)" },
@@ -132,10 +156,25 @@ function BulletList({
 function progressToFeed(raw: Record<string, unknown>, id: string): FeedItem | null {
   const at = String(raw.at || new Date().toISOString());
   const type = String(raw.type || "");
+  if ((type === "status" || type === "extract") && String(raw.step || "").startsWith("enrich")) {
+    const fields = raw.fields as Record<string, unknown> | undefined;
+    return {
+      id,
+      at,
+      tone: "enrich",
+      title: String(raw.message || raw.step),
+      detail: fields
+        ? Object.entries(fields)
+            .filter(([, v]) => v !== null && v !== "")
+            .map(([k, v]) => `${k}: ${v}`)
+            .join(" · ")
+        : undefined,
+    };
+  }
   if (type === "status") {
     const step = String(raw.step || "");
     const waiting =
-      /_wait|_poll|apify_start|olostep_start|scrape_url|apify_fallback/i.test(
+      /_wait|_poll|apify_start|olostep_start|scrape_url|apify_fallback|follow_up/i.test(
         step,
       );
     return {
@@ -192,7 +231,11 @@ function progressToFeed(raw: Record<string, unknown>, id: string): FeedItem | nu
   if (type === "extract") {
     const fields = raw.fields as Record<string, unknown> | undefined;
     const step = String(raw.step || "");
-    const isQuery = step === "query" || step === "url_plan" || step === "apify_pages";
+    const isQuery =
+      step === "query" ||
+      step === "url_plan" ||
+      step === "apify_pages" ||
+      step === "search_results";
     const href =
       typeof fields?.url === "string"
         ? fields.url
@@ -220,7 +263,9 @@ function progressToFeed(raw: Record<string, unknown>, id: string): FeedItem | nu
       at,
       tone: "signal",
       title: `Insight · ${s.label} [${s.confidence}]`,
-      detail: s.value,
+      detail: [s.value, s.evidence?.[0] ? `“${s.evidence[0].quote}”` : null]
+        .filter(Boolean)
+        .join(" · "),
     };
   }
   if (type === "brief_field") {
@@ -251,6 +296,7 @@ export function IntakeApp() {
   const [companyName, setCompanyName] = useState("");
   const [language, setLanguage] = useState<"de" | "en">("de");
   const [sellerNotes, setSellerNotes] = useState("");
+  const [productSold, setProductSold] = useState("");
   const [offer, setOffer] = useState("");
   const [icp, setIcp] = useState("");
   const [publicOnly, setPublicOnly] = useState(false);
@@ -292,8 +338,11 @@ export function IntakeApp() {
             ? "MCP✓"
             : "MCP(no agent)"
           : "MCP—";
+        const fixtureBit = h.useFixture
+          ? " · USE_FIXTURE env on (offline)"
+          : "";
         setStatus(
-          `Ready · store ${h.store || "file"} · Olostep ${h.olostep ? "✓" : "—"} · Apify ${h.apify ? "✓" : "—"} · Mazed embed ${h.mazedEmbed ? "✓" : "—"} · ${mcpBit}`,
+          `Ready · store ${h.store || "file"} · Olostep ${h.olostep ? "✓" : "—"} · Apify ${h.apify ? "✓" : "—"} · Grok ${h.xai ? `✓ (${h.xaiModel})` : "— (heuristic signals)"} · Mazed embed ${h.mazedEmbed ? "✓" : "—"} · ${mcpBit}${fixtureBit}`,
         );
       } catch {
         if (!cancelled) setStatus("Server unreachable");
@@ -338,6 +387,7 @@ export function IntakeApp() {
     setMode("person");
     setLeadName(DEMO_LEAD_NAME);
     setLeadEmail(DEMO_LEAD_EMAIL);
+    setProductSold((prev) => prev || DEMO_PRODUCT_SOLD);
     setForceFixture(false);
     setStatus("Demo lead filled — review consent before research");
   }
@@ -367,6 +417,7 @@ export function IntakeApp() {
       companyNameOverride: companyName.trim() || undefined,
       language,
       sellerNotes: sellerNotes.trim() || undefined,
+      productSold: productSold.trim() || undefined,
       offer: offer.trim() || undefined,
       icp: icp.trim() || undefined,
       forceFixture,
@@ -510,6 +561,28 @@ export function IntakeApp() {
       </header>
 
       <main className="shell">
+        <aside className="jury-note" role="note" aria-labelledby="jury-note-title">
+          <p className="jury-kicker">Note for the hackathon jury</p>
+          <h2 id="jury-note-title">Why the last step is still manual</h2>
+          <p>
+            BetterSales is meant to be an agent system for{" "}
+            <strong>warm leads</strong>, e.g. from Meta Ads lead forms. When a
+            lead arrives, the agent automatically researches the person on the
+            public web and turns the findings into a brief for the{" "}
+            <strong>Mazed Sales agent</strong>, the AI that runs the sales call.
+          </p>
+          <p>
+            Ideally, the research data would flow to the Mazed Sales agent
+            automatically, read straight from our database or pushed in via MCP.{" "}
+            <strong>
+              Mazed&apos;s software cannot receive context that way yet
+            </strong>
+            , so this is not yet a fully automatic end-to-end system: in this demo
+            you enter the lead below, research runs live, and the brief is handed
+            to the Mazed Sales agent by copy-paste.
+          </p>
+        </aside>
+
         <section className="compose" aria-labelledby="compose-title">
           <h1 id="compose-title">Prospect intake</h1>
           <p className="lede">
@@ -673,7 +746,10 @@ export function IntakeApp() {
                   checked={forceFixture}
                   onChange={(e) => setForceFixture(e.target.checked)}
                 />
-                <span>Use offline fixture (no live scrape)</span>
+                <span>
+                  Use offline fixture only (default is live Olostep/Apify —
+                  leave unchecked)
+                </span>
               </label>
             </fieldset>
 
@@ -704,6 +780,19 @@ export function IntakeApp() {
 
             <fieldset className="form-section">
               <legend>Offer</legend>
+              <label className="field">
+                <span>What is being sold</span>
+                <input
+                  type="text"
+                  value={productSold}
+                  onChange={(e) => setProductSold(e.target.value)}
+                  placeholder="e.g. Automated sales agent (demo) · Washing machine"
+                />
+              </label>
+              <p className="section-lede">
+                Passed to the Mazed Sales agent as the product for this call. If
+                Offer is empty, this also becomes the offer.
+              </p>
               <div className="row">
                 <label className="field">
                   <span>Offer (default: BetterSales self-sell)</span>
@@ -790,9 +879,10 @@ export function IntakeApp() {
             <div className="activity-feed" aria-live="polite">
               <h2>Live research feed</h2>
               <p className="fine">
-                Each scrape/query appears here in real time — URLs, providers
-                (Olostep/Apify), findings, then brief fields. Live runs often take
-                ~30s–2min.
+                Each scrape/query appears here in real time — planned public
+                sources, search results, pages fetched (Olostep/Apify/GitHub),
+                then the Grok enrichment pass and brief fields. Live runs take
+                ~30–60s.
                 {busy ? ` · ${elapsedSec}s elapsed · ${feed.length} events` : null}
               </p>
               <ol className="feed-list">
@@ -892,15 +982,56 @@ export function IntakeApp() {
                     </p>
                   </>
                 ) : null}
+                {brief.productSold ? (
+                  <>
+                    <h3>What is being sold</h3>
+                    <p>{brief.productSold}</p>
+                  </>
+                ) : null}
                 <h3>Summary</h3>
                 <p>{brief.summary}</p>
+                {brief.enrichment ? (
+                  <div className="enrichment-box">
+                    <div className="income-band">
+                      <span className="income-label">Probable income band</span>
+                      <strong>{brief.enrichment.incomeBand.band}</strong>
+                      <span className={`conf conf-${brief.enrichment.incomeBand.confidence}`}>
+                        {brief.enrichment.incomeBand.confidence} confidence
+                      </span>
+                      <span className="fine">{brief.enrichment.incomeBand.basis}</span>
+                    </div>
+                    <p className="fine">
+                      Enrichment via{" "}
+                      {brief.enrichment.provider === "xai"
+                        ? `Grok (${brief.enrichment.model ?? "xAI"})`
+                        : brief.enrichment.provider}{" "}
+                      · identity match: {brief.enrichment.identityMatch} ·{" "}
+                      {brief.enrichment.sourcesConsidered} public source(s)
+                      {brief.enrichment.identityNote
+                        ? ` · ${brief.enrichment.identityNote}`
+                        : ""}
+                    </p>
+                  </div>
+                ) : null}
                 {brief.personSignals?.length ? (
                   <>
-                    <h3>Inferred signals (confidence-labeled)</h3>
-                    <ul>
+                    <h3>Personal signals (sorted by confidence)</h3>
+                    <ul className="signal-list">
                       {brief.personSignals.map((s) => (
-                        <li key={s.key}>
-                          <strong>{s.label}</strong> [{s.confidence}]: {s.value}
+                        <li key={s.key} className={s.confidence === "unknown" ? "muted" : undefined}>
+                          <span className={`conf conf-${s.confidence}`}>{s.confidence}</span>{" "}
+                          <strong>{s.label}</strong>: {s.value}
+                          {s.rationale ? (
+                            <div className="fine">{s.rationale}</div>
+                          ) : null}
+                          {s.evidence?.map((e) => (
+                            <div key={`${e.url}-${e.quote}`} className="evidence">
+                              “{e.quote}” —{" "}
+                              <a href={e.url} target="_blank" rel="noopener noreferrer">
+                                {e.url}
+                              </a>
+                            </div>
+                          ))}
                         </li>
                       ))}
                     </ul>

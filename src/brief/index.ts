@@ -1,5 +1,6 @@
 import type {
   ConsentRecord,
+  Enrichment,
   OfferParams,
   PersonSignal,
   ProspectBrief,
@@ -97,46 +98,43 @@ export function buildProspectBrief(input: {
   return ProspectBriefSchema.parse(brief);
 }
 
+export type PersonBriefEnrichment = {
+  summary: string;
+  employerOrProject?: string;
+  companyOffering?: string;
+  signals: PersonSignal[];
+  talkingPoints: string[];
+  painPoints: string[];
+  meta: Enrichment;
+};
+
 export function buildPersonBrief(input: {
   leadName: string;
   leadEmail: string;
   sources: Source[];
-  facts: RawCompanyFacts & { companyOrProject?: string };
-  personSignals: PersonSignal[];
+  enrichment: PersonBriefEnrichment;
   consent: ConsentRecord;
   offerParams: OfferParams;
   researchProvider: ProspectBrief["researchProvider"];
   extraComplianceNotes?: string[];
 }): ProspectBrief {
-  const { facts, offerParams, sources, leadName, leadEmail } = input;
-  const contact = sanitizeContactHints({
-    emails: facts.publicContacts?.genericEmails,
-    phones: facts.publicContacts?.phones,
-    text: facts.markdownSnippet ?? "",
+  const { enrichment, offerParams, sources, leadName, leadEmail } = input;
+
+  const domain = leadEmail.split("@")[1] || "person-lead";
+  const displayName = enrichment.employerOrProject?.trim() || leadName;
+
+  const pains = enrichment.painPoints.filter(Boolean);
+
+  const summaryClean = sanitizeContactHints({
+    text:
+      enrichment.summary.trim() ||
+      `Person brief for ${leadName} (${leadEmail}). Public-source signals only; income never invented.`,
   });
-
-  const domain =
-    sources[0]?.url
-      ? domainFromUrl(sources[0].url)
-      : leadEmail.split("@")[1] || "person-lead";
-
-  const displayName =
-    facts.companyName?.trim() ||
-    facts.companyOrProject?.trim() ||
-    leadName;
-
-  const products = (facts.productsOrServices ?? []).filter(Boolean);
-  const pains = (facts.likelyPainPoints ?? []).filter(Boolean);
-
-  const summarySource =
-    facts.summary?.trim() ||
-    `Person brief for ${leadName} (${leadEmail}). Public-source signals only; income never invented.`;
-  const summaryClean = sanitizeContactHints({ text: summarySource });
 
   const suggestedOffer = `${offerParams.offer} — person/lead demo for ${leadName} (${offerParams.icp})`;
 
-  const talkingFromSignals = input.personSignals
-    .filter((s) => s.confidence !== "unknown")
+  const talkingFromSignals = enrichment.signals
+    .filter((s) => s.confidence !== "unknown" && s.key !== "income_level")
     .slice(0, 2)
     .map(
       (s) =>
@@ -144,13 +142,19 @@ export function buildPersonBrief(input: {
     );
 
   const talkingPoints = takeTalkingPoints({
-    ...facts,
     talkingPoints: [
+      ...enrichment.talkingPoints,
       ...talkingFromSignals,
       `Consent on file for ${leadName}; adapt pitch if budget constraints appear mid-call`,
-      ...(facts.talkingPoints ?? []),
     ],
   });
+
+  const enrichmentNote =
+    enrichment.meta.provider === "xai"
+      ? `Signals extracted by Grok (${enrichment.meta.model ?? "xAI"}) from public text only; each claim checked against a verbatim source quote`
+      : enrichment.meta.provider === "heuristic"
+        ? "Signals from keyword heuristic (no LLM) — hypotheses only"
+        : "Signals from offline fixture — not live evidence";
 
   const brief: ProspectBrief = {
     companyName: displayName,
@@ -166,8 +170,8 @@ export function buildPersonBrief(input: {
             },
           ],
     summary: summaryClean.text.slice(0, 1200),
-    productsOrServices: products.length
-      ? products
+    productsOrServices: enrichment.companyOffering
+      ? [enrichment.companyOffering]
       : ["Person/lead public web signals (see personSignals)"],
     likelyPainPoints: pains.slice(0, 5),
     talkingPoints,
@@ -176,9 +180,10 @@ export function buildPersonBrief(input: {
       ...defaultComplianceNotes(),
       "Explicit lead consent recorded before research",
       "Person signals are labeled low/unknown confidence — never invent income",
+      "Income shown only as a probable band (low confidence) — never a verified figure",
       "AI disclosure required; no cold-dial; mobiles redacted",
+      enrichmentNote,
       ...summaryClean.notes,
-      ...contact.notes,
       ...(input.extraComplianceNotes ?? []),
     ],
     icp: offerParams.icp,
@@ -187,16 +192,20 @@ export function buildPersonBrief(input: {
     leadName,
     leadEmail,
     consent: input.consent,
-    personSignals: input.personSignals,
+    personSignals: enrichment.signals,
+    enrichment: enrichment.meta,
   };
 
   return ProspectBriefSchema.parse(brief);
 }
 
 function formatSignal(s: PersonSignal): string {
+  const evidence = s.evidence?.length
+    ? ` [evidence: ${s.evidence.map((e) => `"${e.quote}" (${e.url})`).join("; ")}]`
+    : "";
   return `- **${s.label}** (${s.confidence}): ${s.value}${
     s.rationale ? ` — _${s.rationale}_` : ""
-  }`;
+  }${evidence}`;
 }
 
 /** Markdown suitable for paste into Mazed Knowledge Base. */
@@ -216,7 +225,16 @@ export function briefToMazedMarkdown(brief: ProspectBrief): string {
       ? `**Research:** ${brief.researchProvider}`
       : null,
     brief.researchMode ? `**Mode:** ${brief.researchMode}` : null,
+    brief.enrichment
+      ? `**Enrichment:** ${brief.enrichment.provider}${brief.enrichment.model ? ` (${brief.enrichment.model})` : ""} · identity match: ${brief.enrichment.identityMatch} · ${brief.enrichment.sourcesConsidered} source(s)`
+      : null,
+    brief.enrichment
+      ? `**Probable income band:** ${brief.enrichment.incomeBand.band} (${brief.enrichment.incomeBand.confidence} confidence — ${brief.enrichment.incomeBand.basis})`
+      : null,
     "",
+    brief.productSold ? "## What is being sold (intake — not scraped)" : null,
+    brief.productSold ? brief.productSold : null,
+    brief.productSold ? "" : null,
     brief.consent
       ? "## Consent (EU/AT)"
       : null,
@@ -230,7 +248,7 @@ export function briefToMazedMarkdown(brief: ProspectBrief): string {
     brief.summary,
     "",
     brief.personSignals?.length
-      ? "## Inferred person signals (confidence-labeled — hypotheses only)"
+      ? "## Inferred person signals (sorted by confidence — hypotheses only)"
       : null,
     ...(brief.personSignals?.map(formatSignal) ?? []),
     brief.personSignals?.length ? "" : null,
@@ -251,7 +269,9 @@ export function briefToMazedMarkdown(brief: ProspectBrief): string {
       ? brief.talkingPoints.map((p, i) => `${i + 1}. ${p}`)
       : ["- (none — do not invent)"]),
     "",
-    "## Suggested offer (BetterSales self-sell, personalized)",
+    brief.productSold
+      ? "## Suggested offer (personalized)"
+      : "## Suggested offer (BetterSales self-sell, personalized)",
     brief.suggestedOffer,
     "",
     brief.sellerNotes
@@ -268,7 +288,9 @@ export function briefToMazedMarkdown(brief: ProspectBrief): string {
     ...brief.complianceNotes.map((n) => `- ${n}`),
     "",
     "---",
-    isPerson
+    brief.productSold
+      ? `Instructions for Mazed agent: Sell "${brief.productSold}" to this ${isPerson ? "consented lead" : "prospect"} — that is the product for this call. Personalize with facts from this brief only; treat any personSignals as low-confidence hypotheses. Listen mid-call for budget/constraint language and never pitch something they said they cannot afford. Never invent income, registry numbers, pricing, or personal data beyond this brief. Start with AI disclosure (${brief.language === "en" ? "EN" : "DE"}). Video session. No cold-dial of scraped numbers; mobiles redacted.`
+      : isPerson
       ? `Instructions for Mazed agent: Adaptive sales with BetterSales self-sell OR offer fit for this consented lead. Use personSignals only as low-confidence hypotheses. Listen mid-call for budget/constraint language — if they cannot afford a vacation (or similar), do NOT pitch expensive vacations. Never invent income, registry numbers, or personal data beyond this brief. Start with AI disclosure (${brief.language === "en" ? "EN" : "DE"}). Video session. No cold-dial of scraped numbers; mobiles redacted.`
       : `Instructions for Mazed agent: Sell BetterSales itself to this prospect (sales-call businesses). Speak summary, products, and sources as the only factual material. Pain points and talking points are hypotheses: ask them as questions, never state them as facts. If unknown, say you don't know. Never invent registry numbers, pricing, or personal emails. Start with AI disclosure (${brief.language === "en" ? "EN" : "DE"}). Video session. No cold-dial of scraped numbers.`,
   ];

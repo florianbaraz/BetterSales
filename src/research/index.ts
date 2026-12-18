@@ -14,11 +14,8 @@ import type {
 import { ProspectBriefSchema } from "../types.js";
 import { crawlWithApify, hasApifyToken } from "./apify.js";
 import { hasOlostepKey, scrapeWithOlostep } from "./olostep.js";
-import {
-  buildPublicLeadUrls,
-  inferPersonSignals,
-  researchPersonPages,
-} from "./person.js";
+import { enrichPerson, sortSignals } from "./enrich.js";
+import { buildPublicLeadUrls, researchPersonPages } from "./person.js";
 import {
   emitBriefFields,
   emitProgress,
@@ -66,6 +63,14 @@ export function getOfferParams(overrides?: Partial<OfferParams>): OfferParams {
       process.env.ICP?.trim() ||
       "B2B sellers and teams that run sales calls (EU/AT)",
   };
+}
+
+/** Without an explicit offer, pitch what is being sold instead of the BetterSales default. */
+function effectiveOffer(input: {
+  offer?: string;
+  productSold?: string;
+}): string | undefined {
+  return input.offer?.trim() || input.productSold?.trim() || undefined;
 }
 
 export async function loadFixtureBrief(
@@ -171,7 +176,19 @@ export async function loadPersonFixtureBrief(input: {
     leadName,
     leadEmail,
     consent: input.consent,
-    personSignals: signals.length ? signals : raw.personSignals,
+    personSignals: sortSignals(signals.length ? signals : raw.personSignals ?? []),
+    enrichment: {
+      provider: "fixture",
+      identityMatch: "none",
+      identityNote: "Offline fixture — no live public sources were read",
+      incomeBand: {
+        band: "unknown",
+        confidence: "unknown",
+        basis: "Offline fixture — no role evidence, income never invented",
+      },
+      sourcesConsidered: 0,
+      generatedAt: now,
+    },
     suggestedOffer: `${params.offer} — person/lead demo for ${leadName}`,
     icp: params.icp,
     researchProvider: "fixture",
@@ -196,6 +213,7 @@ function applyIntakeOverrides(
     companyNameOverride?: string;
     language?: "de" | "en";
     sellerNotes?: string;
+    productSold?: string;
     offer?: string;
     icp?: string;
     leadName?: string;
@@ -210,6 +228,8 @@ function applyIntakeOverrides(
   if (input.language) brief.language = input.language;
   const notes = input.sellerNotes?.trim();
   if (notes) brief.sellerNotes = notes;
+  const productSold = input.productSold?.trim();
+  if (productSold) brief.productSold = productSold;
   if (input.leadName?.trim()) brief.leadName = input.leadName.trim();
   if (input.leadEmail?.trim()) brief.leadEmail = input.leadEmail.trim();
   if (input.consent) brief.consent = input.consent;
@@ -225,6 +245,7 @@ function applyIntakeOverrides(
 
 export async function researchCompany(input: {
   url: string;
+  productSold?: string;
   offer?: string;
   icp?: string;
   forceFixture?: boolean;
@@ -233,7 +254,8 @@ export async function researchCompany(input: {
   sellerNotes?: string;
   onProgress?: ResearchProgressSink;
 }): Promise<ResearchResult> {
-  const offerParams = getOfferParams({ offer: input.offer, icp: input.icp });
+  const offer = effectiveOffer(input);
+  const offerParams = getOfferParams({ offer, icp: input.icp });
   const warnings: string[] = [];
   const onProgress = input.onProgress;
 
@@ -243,7 +265,8 @@ export async function researchCompany(input: {
       companyNameOverride: input.companyNameOverride,
       language: input.language,
       sellerNotes: input.sellerNotes,
-      offer: input.offer,
+      productSold: input.productSold,
+      offer,
       icp: input.icp,
     }),
   });
@@ -362,13 +385,15 @@ export async function researchCompany(input: {
     });
   }
 
-  warnings.push("Live research unavailable — no company brief created");
-  emitProgress(onProgress, {
-    type: "warning",
-    message: "Live research unavailable. No brief was created.",
-  });
+  const detail = warnings.length ? ` (${warnings.join("; ")})` : "";
+  const message = `Live company research failed for ${startUrl}${detail}. Fixture is only used when explicitly opted in (UI checkbox or USE_FIXTURE=true|1).`;
   console.error("Company live research unavailable", { startUrl, warnings });
-  throw new Error("Live research unavailable. No brief was created.");
+  emitProgress(onProgress, {
+    type: "status",
+    step: "live_failed",
+    message,
+  });
+  throw new Error(message);
 }
 
 export async function researchLead(input: {
@@ -376,6 +401,7 @@ export async function researchLead(input: {
   leadEmail: string;
   consentGranted: boolean;
   url?: string;
+  productSold?: string;
   offer?: string;
   icp?: string;
   forceFixture?: boolean;
@@ -401,7 +427,8 @@ export async function researchLead(input: {
     message: `Consent recorded for ${leadName} <${leadEmail}> — public sources only`,
   });
 
-  const offerParams = getOfferParams({ offer: input.offer, icp: input.icp });
+  const offer = effectiveOffer(input);
+  const offerParams = getOfferParams({ offer, icp: input.icp });
   const focus = input.researchFocus ?? [];
   const consent: ConsentRecord = {
     granted: true,
@@ -416,7 +443,8 @@ export async function researchLead(input: {
     const brief = applyIntakeOverrides(result.brief, {
       language: input.language,
       sellerNotes: input.sellerNotes,
-      offer: input.offer,
+      productSold: input.productSold,
+      offer,
       icp: input.icp,
       leadName,
       leadEmail,
@@ -445,7 +473,6 @@ export async function researchLead(input: {
     const planned = buildPublicLeadUrls({
       leadName,
       leadEmail,
-      focus,
       companyUrl: input.url,
       onProgress,
     });
@@ -472,6 +499,21 @@ export async function researchLead(input: {
       url: fixtureUrl,
       provider: "fixture",
     });
+    emitProgress(onProgress, {
+      type: "status",
+      step: "enrich_start",
+      message: "Enrichment · offline fixture (no LLM call, no live sources)",
+    });
+    emitProgress(onProgress, {
+      type: "extract",
+      step: "enrich_result",
+      message: "Enrichment done via fixture",
+      fields: {
+        identityMatch: brief.enrichment?.identityMatch ?? "none",
+        incomeBand: `${brief.enrichment?.incomeBand.band ?? "unknown"} (${brief.enrichment?.incomeBand.confidence ?? "unknown"})`,
+        knownSignals: (brief.personSignals ?? []).filter((s) => s.confidence !== "unknown").length,
+      },
+    });
     for (const s of brief.personSignals ?? []) {
       emitProgress(onProgress, { type: "signal", signal: s });
     }
@@ -495,61 +537,45 @@ export async function researchLead(input: {
   });
 
   if (!scraped.sources.length) {
+    const detail = scraped.warnings.length
+      ? ` (${scraped.warnings.join("; ")})`
+      : "";
+    const message = `Live person research failed for ${leadName} <${leadEmail}>${detail}. Fixture is only used when explicitly opted in (UI checkbox or USE_FIXTURE=true|1).`;
     emitProgress(onProgress, {
       type: "status",
-      step: "fixture_fallback",
-      message: "Falling back to offline person fixture brief",
+      step: "live_failed",
+      message,
     });
-    const brief = await loadPersonFixtureBrief({
-      leadName,
-      leadEmail,
-      consent,
-      focus,
-      offerParams,
-    });
-    brief.summary = `[Offline person fixture — live scrape limited] Lead: ${leadName}. ${brief.summary}`;
-    for (const s of brief.personSignals ?? []) {
-      emitProgress(onProgress, { type: "signal", signal: s });
-    }
-    return finish({
-      brief,
-      provider: "fixture",
-      warnings: [
-        ...scraped.warnings,
-        "Falling back to offline person fixture brief",
-      ],
-    });
+    throw new Error(message);
   }
 
-  emitProgress(onProgress, {
-    type: "status",
-    step: "infer_signals",
-    message: "Inferring person signals (confidence-labeled)",
-  });
-  const personSignals = inferPersonSignals(
-    scraped.facts,
+  const enrichment = await enrichPerson({
+    leadName,
+    leadEmail,
     focus,
+    offer: offerParams.offer,
+    docs: scraped.docs,
     onProgress,
-  );
+  });
+
   const brief = buildPersonBrief({
     leadName,
     leadEmail,
     sources: scraped.sources,
-    facts: scraped.facts,
-    personSignals,
+    enrichment,
     consent,
     offerParams,
     researchProvider: scraped.provider,
     extraComplianceNotes: [
-      "Person/lead research from public pages derived from email domain / optional URL",
-      "LinkedIn scrapers not used as primary (public web preferred)",
+      "Person/lead research from public sources: email-domain pages, public web search, GitHub public API, optional seller URL",
+      "LinkedIn/social pages not fetched (ToS/login wall); search snippets only as low-confidence hints",
     ],
   });
 
   return finish({
     brief,
     provider: scraped.provider,
-    warnings: scraped.warnings,
+    warnings: [...scraped.warnings, ...enrichment.warnings],
     rawPreview: scraped.preview,
   });
 }
@@ -561,6 +587,7 @@ export async function researchIntake(input: {
   leadName?: string;
   leadEmail?: string;
   consentGranted?: boolean;
+  productSold?: string;
   offer?: string;
   icp?: string;
   forceFixture?: boolean;
@@ -582,6 +609,7 @@ export async function researchIntake(input: {
       leadEmail: input.leadEmail || "",
       consentGranted: Boolean(input.consentGranted),
       url: input.url,
+      productSold: input.productSold,
       offer: input.offer,
       icp: input.icp,
       forceFixture: input.forceFixture,
@@ -600,6 +628,7 @@ export async function researchIntake(input: {
   });
   const result = await researchCompany({
     url: input.url || "",
+    productSold: input.productSold,
     offer: input.offer,
     icp: input.icp,
     forceFixture: input.forceFixture,
