@@ -79,8 +79,8 @@ type FeedItem = {
   detail?: string;
 };
 
-const DEFAULT_LEAD_NAME = "Florian Baraz";
-const DEFAULT_LEAD_EMAIL = "florian@tulimoa.com";
+const DEMO_LEAD_NAME = "Florian Baraz";
+const DEMO_LEAD_EMAIL = "florian@tulimoa.com";
 
 const FOCUS_OPTIONS: Array<{ key: string; label: string }> = [
   { key: "income_level", label: "Income level (low-confidence only)" },
@@ -208,8 +208,8 @@ function progressToFeed(raw: Record<string, unknown>, id: string): FeedItem | nu
 export function IntakeApp() {
   const [mode, setMode] = useState<"person" | "company">("person");
   const [url, setUrl] = useState("");
-  const [leadName, setLeadName] = useState(DEFAULT_LEAD_NAME);
-  const [leadEmail, setLeadEmail] = useState(DEFAULT_LEAD_EMAIL);
+  const [leadName, setLeadName] = useState("");
+  const [leadEmail, setLeadEmail] = useState("");
   const [consent, setConsent] = useState(false);
   const [focus, setFocus] = useState<string[]>(FOCUS_OPTIONS.map((o) => o.key));
   const [companyName, setCompanyName] = useState("");
@@ -278,6 +278,13 @@ export function IntakeApp() {
     setFocus((prev) =>
       prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
     );
+  }
+
+  function useDemoLead() {
+    setMode("person");
+    setLeadName(DEMO_LEAD_NAME);
+    setLeadEmail(DEMO_LEAD_EMAIL);
+    setStatus("Demo lead filled — review consent before research");
   }
 
   async function onSubmit(e: FormEvent) {
@@ -451,82 +458,134 @@ export function IntakeApp() {
         <section className="compose" aria-labelledby="compose-title">
           <h1 id="compose-title">Prospect intake</h1>
           <p className="lede">
-            Demo lead defaults to{" "}
-            <strong>Florian Baraz</strong> /{" "}
-            <strong>florian@tulimoa.com</strong>. Consent required. Research
-            streams public URLs → signals → brief fields (LinkedIn scrapers not
-            primary).
+            Enter a lead or company, confirm consent, then stream public research
+            into a person brief for Mazed video. LinkedIn scrapers are not
+            primary.
           </p>
 
           <form className="form" onSubmit={onSubmit}>
-            <fieldset className="mode-toggle">
-              <legend>Research mode</legend>
-              <label className="check inline">
-                <input
-                  type="radio"
-                  name="mode"
-                  checked={mode === "person"}
-                  onChange={() => setMode("person")}
-                />
-                <span>Person / lead (demo)</span>
-              </label>
-              <label className="check inline">
-                <input
-                  type="radio"
-                  name="mode"
-                  checked={mode === "company"}
-                  onChange={() => setMode("company")}
-                />
-                <span>Company URL</span>
-              </label>
-            </fieldset>
+            <fieldset className="form-section">
+              <legend>Lead identity</legend>
+              <div className="mode-toggle" role="group" aria-label="Research mode">
+                <label className="check inline">
+                  <input
+                    type="radio"
+                    name="mode"
+                    checked={mode === "person"}
+                    onChange={() => setMode("person")}
+                  />
+                  <span>Person / lead</span>
+                </label>
+                <label className="check inline">
+                  <input
+                    type="radio"
+                    name="mode"
+                    checked={mode === "company"}
+                    onChange={() => setMode("company")}
+                  />
+                  <span>Company URL</span>
+                </label>
+              </div>
 
-            {mode === "person" ? (
-              <>
-                <div className="row">
+              {mode === "person" ? (
+                <>
+                  <div className="section-toolbar">
+                    <button
+                      type="button"
+                      className="btn ghost"
+                      onClick={useDemoLead}
+                    >
+                      Use demo lead
+                    </button>
+                    <span className="section-hint">Optional · off by default</span>
+                  </div>
+                  <div className="row">
+                    <label className="field">
+                      <span>Lead name</span>
+                      <input
+                        type="text"
+                        required
+                        value={leadName}
+                        onChange={(e) => setLeadName(e.target.value)}
+                        placeholder="Name"
+                        autoComplete="name"
+                      />
+                    </label>
+                    <label className="field">
+                      <span>Lead email</span>
+                      <input
+                        type="email"
+                        required
+                        value={leadEmail}
+                        onChange={(e) => setLeadEmail(e.target.value)}
+                        placeholder="email@…"
+                        autoComplete="email"
+                      />
+                    </label>
+                  </div>
                   <label className="field">
-                    <span>Lead name</span>
+                    <span>Optional public company / site URL</span>
+                    <input
+                      type="url"
+                      value={url}
+                      onChange={(e) => setUrl(e.target.value)}
+                      placeholder="https://example.com (optional)"
+                    />
+                  </label>
+                </>
+              ) : (
+                <>
+                  <label className="field">
+                    <span>Company URL</span>
+                    <input
+                      type="url"
+                      required
+                      value={url}
+                      onChange={(e) => setUrl(e.target.value)}
+                      placeholder="https://example-company.at"
+                      autoComplete="url"
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Company name override (optional)</span>
                     <input
                       type="text"
-                      required
-                      value={leadName}
-                      onChange={(e) => setLeadName(e.target.value)}
-                      autoComplete="name"
+                      value={companyName}
+                      onChange={(e) => setCompanyName(e.target.value)}
+                      placeholder="Correct scrape mistakes"
                     />
                   </label>
-                  <label className="field">
-                    <span>Lead email</span>
-                    <input
-                      type="email"
-                      required
-                      value={leadEmail}
-                      onChange={(e) => setLeadEmail(e.target.value)}
-                      autoComplete="email"
-                    />
-                  </label>
-                </div>
+                </>
+              )}
+
+              <div className="row">
                 <label className="field">
-                  <span>Optional public company / site URL (not LinkedIn)</span>
+                  <span>Call language</span>
+                  <select
+                    value={language}
+                    onChange={(e) =>
+                      setLanguage(e.target.value === "en" ? "en" : "de")
+                    }
+                  >
+                    <option value="de">Deutsch (DE)</option>
+                    <option value="en">English (EN)</option>
+                  </select>
+                </label>
+                <label className="field">
+                  <span>Seller notes (optional)</span>
                   <input
-                    type="url"
-                    value={url}
-                    onChange={(e) => setUrl(e.target.value)}
-                    placeholder="https://tulimoa.com (optional)"
+                    type="text"
+                    value={sellerNotes}
+                    onChange={(e) => setSellerNotes(e.target.value)}
+                    placeholder="seller_supplied — not scraped"
                   />
                 </label>
-                <div className="focus-grid" role="group" aria-label="Research focus">
-                  <p className="focus-label">Signal focus</p>
-                  {FOCUS_OPTIONS.map((opt) => (
-                    <label key={opt.key} className="check">
-                      <input
-                        type="checkbox"
-                        checked={focus.includes(opt.key)}
-                        onChange={() => toggleFocus(opt.key)}
-                      />
-                      <span>{opt.label}</span>
-                    </label>
-                  ))}
-                </div>
+              </div>
+            </fieldset>
+
+            <fieldset className="form-section">
+              <legend>Consent &amp; compliance</legend>
+              {mode === "person" ? (
                 <label className="check">
                   <input
                     type="checkbox"
@@ -540,150 +599,132 @@ export function IntakeApp() {
                     call (EU/AT)
                   </span>
                 </label>
-              </>
-            ) : (
-              <>
+              ) : null}
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={publicOnly}
+                  onChange={(e) => setPublicOnly(e.target.checked)}
+                  required
+                />
+                <span>
+                  I confirm research uses public HTTP pages only (no login walls /
+                  LinkedIn scrapers not primary)
+                </span>
+              </label>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={forceFixture}
+                  onChange={(e) => setForceFixture(e.target.checked)}
+                />
+                <span>Use offline fixture (no live scrape)</span>
+              </label>
+            </fieldset>
+
+            {mode === "person" ? (
+              <fieldset className="form-section">
+                <legend>Research signals</legend>
+                <p className="section-lede">
+                  Choose which public-web signals to emphasize in the brief.
+                </p>
+                <div
+                  className="focus-grid"
+                  role="group"
+                  aria-label="Research focus"
+                >
+                  {FOCUS_OPTIONS.map((opt) => (
+                    <label key={opt.key} className="check">
+                      <input
+                        type="checkbox"
+                        checked={focus.includes(opt.key)}
+                        onChange={() => toggleFocus(opt.key)}
+                      />
+                      <span>{opt.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            ) : null}
+
+            <fieldset className="form-section">
+              <legend>Offer</legend>
+              <div className="row">
                 <label className="field">
-                  <span>Company URL</span>
-                  <input
-                    type="url"
-                    required
-                    value={url}
-                    onChange={(e) => setUrl(e.target.value)}
-                    placeholder="https://example-company.at"
-                    autoComplete="url"
-                  />
-                </label>
-                <label className="field">
-                  <span>Company name override (optional)</span>
+                  <span>Offer (default: BetterSales self-sell)</span>
                   <input
                     type="text"
-                    value={companyName}
-                    onChange={(e) => setCompanyName(e.target.value)}
-                    placeholder="Correct scrape mistakes"
+                    value={offer}
+                    onChange={(e) => setOffer(e.target.value)}
+                    placeholder={
+                      health?.offer?.offer ||
+                      "BetterSales — turns public company research into better sales calls"
+                    }
                   />
                 </label>
-              </>
-            )}
+                <label className="field">
+                  <span>ICP</span>
+                  <input
+                    type="text"
+                    value={icp}
+                    onChange={(e) => setIcp(e.target.value)}
+                    placeholder={
+                      health?.offer?.icp ||
+                      "B2B sellers and teams that run sales calls (EU/AT)"
+                    }
+                  />
+                </label>
+              </div>
+            </fieldset>
 
-            <div className="row">
-              <label className="field">
-                <span>Call language</span>
-                <select
-                  value={language}
-                  onChange={(e) =>
-                    setLanguage(e.target.value === "en" ? "en" : "de")
-                  }
-                >
-                  <option value="de">Deutsch (DE)</option>
-                  <option value="en">English (EN)</option>
-                </select>
-              </label>
-              <label className="field">
-                <span>Seller notes (optional)</span>
-                <input
-                  type="text"
-                  value={sellerNotes}
-                  onChange={(e) => setSellerNotes(e.target.value)}
-                  placeholder="seller_supplied — not scraped"
-                />
-              </label>
-            </div>
-
-            <div className="row">
-              <label className="field">
-                <span>Offer (default: BetterSales self-sell)</span>
-                <input
-                  type="text"
-                  value={offer}
-                  onChange={(e) => setOffer(e.target.value)}
-                  placeholder={
-                    health?.offer?.offer ||
-                    "BetterSales — turns public company research into better sales calls"
-                  }
-                />
-              </label>
-              <label className="field">
-                <span>ICP</span>
-                <input
-                  type="text"
-                  value={icp}
-                  onChange={(e) => setIcp(e.target.value)}
-                  placeholder={
-                    health?.offer?.icp ||
-                    "B2B sellers and teams that run sales calls (EU/AT)"
-                  }
-                />
-              </label>
-            </div>
-
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={publicOnly}
-                onChange={(e) => setPublicOnly(e.target.checked)}
-                required
-              />
-              <span>
-                I confirm research uses public HTTP pages only (no login walls /
-                LinkedIn scrapers not primary)
-              </span>
-            </label>
-
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={forceFixture}
-                onChange={(e) => setForceFixture(e.target.checked)}
-              />
-              <span>Use offline fixture (no live scrape)</span>
-            </label>
-
-            <div className="actions">
-              <button type="submit" className="btn primary" disabled={busy}>
-                {busy ? "Researching…" : "Research"}
-              </button>
-              <button
-                type="button"
-                className="btn"
-                disabled={!canMazed || !markdown}
-                onClick={copyMarkdown}
-              >
-                Copy for Mazed KB
-              </button>
-              {hasEmbed ? (
-                <a
-                  className={`btn call${!canMazed ? " muted" : ""}`}
-                  href={canMazed ? mazed!.embedUrl! : undefined}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-disabled={!canMazed}
-                  onClick={(e) => {
-                    if (!canMazed) e.preventDefault();
-                  }}
-                >
-                  Mazed video call
-                </a>
-              ) : canMcp ? (
+            <fieldset className="form-section actions-section">
+              <legend>Actions</legend>
+              <div className="actions">
+                <button type="submit" className="btn primary" disabled={busy}>
+                  {busy ? "Researching…" : "Research"}
+                </button>
                 <button
                   type="button"
-                  className="btn call"
-                  disabled={!canMazed || sessionBusy}
-                  onClick={startMcpSession}
+                  className="btn"
+                  disabled={!canMazed || !markdown}
+                  onClick={copyMarkdown}
                 >
-                  {sessionBusy ? "Starting…" : "Start Mazed video (MCP)"}
+                  Copy for Mazed KB
                 </button>
-              ) : (
-                <span className="btn call muted">
-                  Set MAZED_EMBED_URL or MCP
-                </span>
-              )}
-              {sessionId ? (
-                <button type="button" className="btn" onClick={pollSession}>
-                  Poll session constraints
-                </button>
-              ) : null}
-            </div>
+                {hasEmbed ? (
+                  <a
+                    className={`btn call${!canMazed ? " muted" : ""}`}
+                    href={canMazed ? mazed!.embedUrl! : undefined}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-disabled={!canMazed}
+                    onClick={(e) => {
+                      if (!canMazed) e.preventDefault();
+                    }}
+                  >
+                    Mazed video call
+                  </a>
+                ) : canMcp ? (
+                  <button
+                    type="button"
+                    className="btn call"
+                    disabled={!canMazed || sessionBusy}
+                    onClick={startMcpSession}
+                  >
+                    {sessionBusy ? "Starting…" : "Start Mazed video (MCP)"}
+                  </button>
+                ) : (
+                  <span className="btn call muted">
+                    Set MAZED_EMBED_URL or MCP
+                  </span>
+                )}
+                {sessionId ? (
+                  <button type="button" className="btn" onClick={pollSession}>
+                    Poll session constraints
+                  </button>
+                ) : null}
+              </div>
+            </fieldset>
           </form>
 
           <p className="status" role="status">
