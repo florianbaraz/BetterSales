@@ -1,4 +1,4 @@
-# Vienna Hackathon — Sales Agent
+# BetterSales
 
 Public company URL → research (**Olostep** first, **Apify** fallback) → `ProspectBrief` → **Mazed** voice/video sales call.
 

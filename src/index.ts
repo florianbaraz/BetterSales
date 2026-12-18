@@ -94,7 +94,7 @@ app.post("/api/brief/manual", async (req, res) => {
 });
 
 app.listen(PORT, HOST, () => {
-  console.log(`Vienna sales agent demo → http://${HOST}:${PORT}`);
+  console.log(`BetterSales demo → http://${HOST}:${PORT}`);
   console.log(
     `Keys: Olostep=${Boolean(process.env.OLOSTEP_API_KEY?.trim())} Apify=${Boolean(process.env.APIFY_TOKEN?.trim())} MazedEmbed=${Boolean(process.env.MAZED_EMBED_URL?.trim())}`,
   );
