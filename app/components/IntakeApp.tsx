@@ -64,6 +64,7 @@ type ResearchPayload = {
 type Health = {
   olostep?: boolean;
   apify?: boolean;
+  useFixture?: boolean;
   mazedEmbed?: boolean;
   mazedMcp?: boolean;
   mazedAgent?: boolean;
@@ -283,8 +284,11 @@ export function IntakeApp() {
             ? "MCP✓"
             : "MCP(no agent)"
           : "MCP—";
+        const fixtureBit = h.useFixture
+          ? " · USE_FIXTURE env on (offline)"
+          : "";
         setStatus(
-          `Ready · store ${h.store || "file"} · Olostep ${h.olostep ? "✓" : "—"} · Apify ${h.apify ? "✓" : "—"} · Mazed embed ${h.mazedEmbed ? "✓" : "—"} · ${mcpBit}`,
+          `Ready · store ${h.store || "file"} · Olostep ${h.olostep ? "✓" : "—"} · Apify ${h.apify ? "✓" : "—"} · Mazed embed ${h.mazedEmbed ? "✓" : "—"} · ${mcpBit}${fixtureBit}`,
         );
       } catch {
         if (!cancelled) setStatus("Server unreachable");
@@ -664,7 +668,10 @@ export function IntakeApp() {
                   checked={forceFixture}
                   onChange={(e) => setForceFixture(e.target.checked)}
                 />
-                <span>Use offline fixture (no live scrape)</span>
+                <span>
+                  Use offline fixture only (default is live Olostep/Apify —
+                  leave unchecked)
+                </span>
               </label>
             </fieldset>
 

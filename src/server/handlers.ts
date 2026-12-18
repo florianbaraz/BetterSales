@@ -14,7 +14,11 @@ import {
   pollAndBindSession,
 } from "../mazed/session-bind.js";
 import { evaluateBriefQaGate } from "../qa/gate.js";
-import { getOfferParams, researchIntake } from "../research/index.js";
+import {
+  getOfferParams,
+  isExplicitUseFixture,
+  researchIntake,
+} from "../research/index.js";
 import type { ResearchProgressSink } from "../research/progress.js";
 import {
   loadLastBrief,
@@ -48,6 +52,8 @@ export function healthPayload() {
     ok: true,
     olostep: Boolean(process.env.OLOSTEP_API_KEY?.trim()),
     apify: Boolean(process.env.APIFY_TOKEN?.trim()),
+    /** True only when USE_FIXTURE is explicitly true|1 (never from unset/false). */
+    useFixture: isExplicitUseFixture(false),
     mazedEmbed: Boolean(process.env.MAZED_EMBED_URL?.trim()),
     mazedMcp: isMazedMcpConfigured(),
     mazedAgent: Boolean(getConfiguredMazedAgentId()),
@@ -256,7 +262,7 @@ export async function runResearch(
       consentGranted: Boolean(body.consentGranted),
       offer: body.offer,
       icp: body.icp,
-      forceFixture: Boolean(body.forceFixture),
+      forceFixture: body.forceFixture === true,
       companyNameOverride: body.companyNameOverride,
       language,
       sellerNotes: body.sellerNotes,
@@ -272,7 +278,7 @@ export async function runResearch(
       offer: body.offer?.trim() || undefined,
       icp: body.icp?.trim() || undefined,
       publicOnlyAcknowledged: true,
-      forceFixture: Boolean(body.forceFixture),
+      forceFixture: body.forceFixture === true,
       researchMode: mode,
       leadName: leadName || undefined,
       leadEmail: leadEmail || undefined,
