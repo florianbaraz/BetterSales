@@ -63,6 +63,41 @@ body {
   max-width: 1100px;
 }
 
+.jury-note {
+  margin: 0 0 1.25rem;
+  padding: 1.1rem 1.35rem 1.2rem;
+  border: 1px solid rgba(196, 92, 38, 0.35);
+  border-left: 4px solid var(--accent);
+  border-radius: 4px;
+  background: rgba(255, 244, 236, 0.9);
+  box-shadow: var(--shadow);
+  animation: rise 0.7s ease 0.1s both;
+}
+
+.jury-kicker {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--accent-deep);
+}
+
+.jury-note h2 {
+  margin: 0.2rem 0 0.6rem;
+  font-size: clamp(1.3rem, 2.4vw, 1.6rem);
+}
+
+.jury-note p:not(.jury-kicker) {
+  margin: 0 0 0.6rem;
+  max-width: 78ch;
+  line-height: 1.55;
+}
+
+.jury-note p:last-child {
+  margin-bottom: 0;
+}
+
 .compose {
   background: var(--panel);
   border: 1px solid var(--line);
