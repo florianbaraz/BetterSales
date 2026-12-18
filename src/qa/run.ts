@@ -1,0 +1,327 @@
+/**
+ * Offline quality gate for BetterSales.
+ *
+ * Checks the contracts that can be proven without live research or Mazed:
+ * fixture ↔ ProspectBrief schema ↔ Mazed markdown, offer/ICP overrides,
+ * public http(s) URLs, personal-email and AT-mobile redaction, and the
+ * no-key fixture fallback (requested URL kept, offline marker visible).
+ *
+ * Any fetch during this process fails the run.
+ */
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { briefToMazedMarkdown, buildProspectBrief } from "../brief/index.js";
+import {
+  AI_DISCLOSURE_DE,
+  COMPLIANCE_CARD,
+  assertPublicHttpUrl,
+  defaultComplianceNotes,
+  sanitizeContactHints,
+  stripPersonalEmails,
+  stripPersonalPhones,
+} from "../compliance/index.js";
+import { isMazedMcpConfigured } from "../mazed/mcp.js";
+import { loadFixtureBrief, researchCompany } from "../research/index.js";
+import { ProspectBriefSchema, type ProspectBrief } from "../types.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const FIXTURE_PATH = path.resolve(__dirname, "../../fixtures/sample-brief.json");
+
+const KEYS = [
+  "OLOSTEP_API_KEY",
+  "APIFY_TOKEN",
+  "MAZED_MCP_TOKEN",
+  "MAZED_API_KEY",
+  "USE_FIXTURE",
+  "OFFER",
+  "ICP",
+] as const;
+
+let networkCalls = 0;
+
+function installNetworkFence(): () => void {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () => {
+    networkCalls += 1;
+    throw new Error("QA refused a network call");
+  }) as typeof fetch;
+  return () => {
+    globalThis.fetch = original;
+  };
+}
+
+function withoutLiveEnv(): () => void {
+  const saved = new Map<string, string | undefined>();
+  for (const key of KEYS) {
+    saved.set(key, process.env[key]);
+    delete process.env[key];
+  }
+  return () => {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  };
+}
+
+type Check = {
+  name: string;
+  run: () => Promise<void>;
+};
+
+function requireMarkdownContract(brief: ProspectBrief, markdown: string): void {
+  assert.ok(markdown.includes(`# Prospect brief — ${brief.companyName}`));
+  assert.ok(markdown.includes(`**Domain:** ${brief.domain}`));
+  if (brief.icp) assert.ok(markdown.includes(brief.icp));
+  assert.equal(brief.talkingPoints.length <= 3, true);
+  assert.ok(brief.talkingPoints.length >= 1);
+  for (const source of brief.sources) {
+    assert.equal(assertPublicHttpUrl(source.url).protocol.startsWith("http"), true);
+    assert.ok(markdown.includes(source.url), `markdown missing source ${source.url}`);
+  }
+  for (const note of brief.complianceNotes) {
+    assert.ok(markdown.includes(note));
+  }
+  assert.match(markdown, /Never invent registry numbers, pricing, or personal emails/);
+  assert.match(markdown, /Start with AI disclosure \(DE\)/);
+  assert.match(markdown, /No cold-dial of scraped numbers/);
+  assert.match(markdown, /## Sources/);
+  assert.match(markdown, /## Compliance/);
+}
+
+const checks: Check[] = [
+  {
+    name: "fixture matches ProspectBrief schema",
+    async run() {
+      const raw: unknown = JSON.parse(await readFile(FIXTURE_PATH, "utf8"));
+      const brief = ProspectBriefSchema.parse(raw);
+      assert.equal(brief.researchProvider, "fixture");
+      assert.ok(brief.companyName.length > 0);
+      assert.ok(brief.sources.length >= 1);
+      assert.ok(brief.complianceNotes.some((n) => /disclosure/i.test(n)));
+      assert.ok(brief.complianceNotes.some((n) => /public http/i.test(n)));
+    },
+  },
+  {
+    name: "fixture markdown keeps sources, ICP, and call rules",
+    async run() {
+      const brief = ProspectBriefSchema.parse(
+        JSON.parse(await readFile(FIXTURE_PATH, "utf8")),
+      );
+      requireMarkdownContract(brief, briefToMazedMarkdown(brief));
+    },
+  },
+  {
+    name: "schema rejects more than three talking points",
+    async run() {
+      const brief = ProspectBriefSchema.parse(
+        JSON.parse(await readFile(FIXTURE_PATH, "utf8")),
+      );
+      const tooMany = {
+        ...brief,
+        talkingPoints: [...brief.talkingPoints, "Vierter Punkt, der nicht erlaubt ist"],
+      };
+      assert.equal(tooMany.talkingPoints.length, 4);
+      assert.throws(() => ProspectBriefSchema.parse(tooMany));
+    },
+  },
+  {
+    name: "offer and ICP overrides land on the fixture brief",
+    async run() {
+      const brief = await loadFixtureBrief({
+        offer: "QA offer alpha",
+        icp: "QA icp beta",
+      });
+      assert.equal(brief.icp, "QA icp beta");
+      assert.match(brief.suggestedOffer, /QA offer alpha/);
+      assert.match(brief.suggestedOffer, new RegExp(brief.companyName));
+      assert.equal(brief.researchProvider, "fixture");
+      requireMarkdownContract(brief, briefToMazedMarkdown(brief));
+    },
+  },
+  {
+    name: "built brief caps talking points and keeps every source",
+    async run() {
+      const startUrl = "https://qa.example.at/about";
+      const sources = [
+        { url: startUrl, fetchedAt: "2026-12-18T12:00:00.000Z" },
+        { url: "https://qa.example.at/impressum", fetchedAt: "2026-12-18T12:00:01.000Z" },
+      ];
+      const brief = buildProspectBrief({
+        startUrl,
+        sources,
+        facts: {
+          companyName: "QA GmbH",
+          summary: "Öffentliche Produktseite für Sensorik.",
+          productsOrServices: ["Sensorik"],
+          talkingPoints: ["Eins", "Zwei", "Drei", "Vier", "Fünf"],
+          likelyPainPoints: [],
+        },
+        offerParams: { offer: "QA offer", icp: "QA icp" },
+        researchProvider: "manual",
+      });
+      assert.deepEqual(brief.talkingPoints, ["Eins", "Zwei", "Drei"]);
+      assert.equal(brief.sources.length, 2);
+      assert.equal(brief.domain, "qa.example.at");
+      assert.ok(brief.likelyPainPoints.length >= 1);
+      for (const note of defaultComplianceNotes()) {
+        assert.ok(brief.complianceNotes.includes(note));
+      }
+      requireMarkdownContract(brief, briefToMazedMarkdown(brief));
+    },
+  },
+  {
+    name: "public URL guard allows only http(s)",
+    async run() {
+      assert.equal(assertPublicHttpUrl("example.at").href, "https://example.at/");
+      assert.equal(assertPublicHttpUrl("http://example.at/a").protocol, "http:");
+      assert.throws(() => assertPublicHttpUrl("file:///C:/Windows"), /http\(s\)/);
+      assert.throws(() => assertPublicHttpUrl("http://"), /Invalid URL/);
+    },
+  },
+  {
+    name: "personal inboxes drop, generic inboxes stay",
+    async run() {
+      const kept = stripPersonalEmails([
+        "info@firma.at",
+        "sales@firma.at",
+        "kontakt@firma.at",
+        "anna@firma.at",
+        "max.mustermann@firma.at",
+      ]);
+      assert.deepEqual(kept, ["info@firma.at", "sales@firma.at", "kontakt@firma.at"]);
+    },
+  },
+  {
+    name: "Austrian mobiles are redacted in text and in the phone list",
+    async run() {
+      const text = "Festnetz 01 58000 und Mobil +43 660 1111111 sowie 0664 2222222.";
+      const cleaned = stripPersonalPhones(text);
+      assert.equal(cleaned.includes("+43 660"), false);
+      assert.equal(cleaned.includes("0664 2222222"), false);
+      assert.equal(cleaned.includes("01 58000"), true);
+      assert.equal(cleaned.split("[redacted-mobile]").length, 3);
+
+      const sanitized = sanitizeContactHints({
+        emails: ["info@firma.at", "anna@firma.at"],
+        phones: ["+43 660 1111111", "0664 2222222", "01 58000"],
+        text,
+      });
+      assert.deepEqual(sanitized.emails, ["info@firma.at"]);
+      assert.deepEqual(sanitized.phones, ["01 58000"]);
+      assert.equal(sanitized.text.includes("+43 660"), false);
+      assert.equal(sanitized.text.includes("0664 2222222"), false);
+      assert.ok(
+        sanitized.notes.some((n) => /personal emails/i.test(n)),
+      );
+      assert.ok(sanitized.notes.some((n) => /mobile/i.test(n)));
+    },
+  },
+  {
+    name: "disclosure and compliance card are present",
+    async run() {
+      assert.match(AI_DISCLOSURE_DE, /KI-Assistent/);
+      assert.match(AI_DISCLOSURE_DE, /Stop/);
+      assert.equal(COMPLIANCE_CARD.length, 4);
+      assert.ok(COMPLIANCE_CARD.some((line) => /cold-dial/i.test(line)));
+      assert.ok(COMPLIANCE_CARD.some((line) => /Public pages only/i.test(line)));
+    },
+  },
+  {
+    name: "forced fixture research stays offline and valid",
+    async run() {
+      const result = await researchCompany({
+        url: "https://ignored.example.at",
+        forceFixture: true,
+        offer: "Forced offer",
+        icp: "Forced icp",
+      });
+      assert.equal(result.provider, "fixture");
+      assert.ok(result.warnings.some((w) => w.includes("USE_FIXTURE")));
+      assert.equal(result.brief.icp, "Forced icp");
+      assert.match(result.brief.suggestedOffer, /Forced offer/);
+      ProspectBriefSchema.parse(result.brief);
+      requireMarkdownContract(result.brief, briefToMazedMarkdown(result.brief));
+    },
+  },
+  {
+    name: "missing keys fall back without hiding the requested URL",
+    async run() {
+      const requested = "https://requested.example.at/team";
+      const result = await researchCompany({
+        url: requested,
+        offer: "Fallback offer",
+        icp: "Fallback icp",
+      });
+      assert.equal(result.provider, "fixture");
+      assert.ok(result.warnings.some((w) => /OLOSTEP_API_KEY missing/.test(w)));
+      assert.ok(result.warnings.some((w) => /APIFY_TOKEN missing/.test(w)));
+      assert.ok(result.warnings.some((w) => /offline fixture/i.test(w)));
+      assert.match(result.brief.summary, /Offline fixture/);
+      assert.ok(result.brief.summary.includes(requested));
+      assert.equal(result.brief.sources[0]?.url, new URL(requested).toString());
+      assert.equal(result.brief.icp, "Fallback icp");
+      requireMarkdownContract(result.brief, briefToMazedMarkdown(result.brief));
+    },
+  },
+  {
+    name: "invalid URL is rejected before any scrape",
+    async run() {
+      await assert.rejects(
+        () => researchCompany({ url: "http://" }),
+        /Invalid URL/,
+      );
+      await assert.rejects(
+        () => researchCompany({ url: "file:///C:/Windows" }),
+        /http\(s\)/,
+      );
+    },
+  },
+  {
+    name: "Mazed MCP stays unconfigured when no token is set",
+    async run() {
+      assert.equal(isMazedMcpConfigured(), false);
+    },
+  },
+];
+
+async function main(): Promise<void> {
+  const restoreEnv = withoutLiveEnv();
+  const restoreFetch = installNetworkFence();
+  let failed = 0;
+
+  console.log("BetterSales QA — offline contract only");
+  console.log(
+    "Skips live Olostep, Apify, and Mazed. Private-IP blocking is not part of this gate.",
+  );
+
+  try {
+    for (const check of checks) {
+      try {
+        await check.run();
+        console.log(`ok   ${check.name}`);
+      } catch (err) {
+        failed += 1;
+        const message = err instanceof Error ? err.message : String(err);
+        console.log(`fail ${check.name}`);
+        console.log(`     ${message.split("\n")[0]}`);
+      }
+    }
+    if (networkCalls !== 0) {
+      failed += 1;
+      console.log(`fail network fence (${networkCalls} fetch call(s))`);
+    } else {
+      console.log("ok   no network calls");
+    }
+  } finally {
+    restoreFetch();
+    restoreEnv();
+  }
+
+  console.log(failed === 0 ? `\n${checks.length} checks passed` : `\n${failed} failed`);
+  process.exit(failed === 0 ? 0 : 1);
+}
+
+await main();

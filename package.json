@@ -8,6 +8,7 @@
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
+    "qa": "tsc --noEmit && tsx src/qa/run.ts",
     "research": "tsx src/cli/research.ts"
   },
   "engines": {

@@ -30,6 +30,12 @@ npm run research -- https://example-company.at
 npm run research -- https://example.at --fixture
 ```
 
+Quality check (no Olostep, Apify, or Mazed calls):
+
+```bash
+npm run qa
+```
+
 ## Environment
 
 | Variable | Purpose |

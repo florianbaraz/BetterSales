@@ -61,7 +61,10 @@ export function sanitizeContactHints(input: {
   if ((input.emails?.length ?? 0) > emails.length) {
     notes.push("Stripped likely personal emails from scrape");
   }
-  const phones = (input.phones ?? []).filter((p) => !MOBILE_AT.test(p));
+  const phones = (input.phones ?? []).filter((p) => {
+    MOBILE_AT.lastIndex = 0;
+    return !MOBILE_AT.test(p);
+  });
   MOBILE_AT.lastIndex = 0;
   let text = input.text ?? "";
   const before = text;
