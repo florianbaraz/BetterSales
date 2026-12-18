@@ -1,4 +1,5 @@
-import { readFile } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
+import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildPersonBrief, buildProspectBrief } from "../brief/index.js";
@@ -24,11 +25,29 @@ import {
 } from "./progress.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const FIXTURE_PATH = path.resolve(__dirname, "../../fixtures/sample-brief.json");
-const PERSON_FIXTURE_PATH = path.resolve(
-  __dirname,
-  "../../fixtures/sample-person-brief.json",
-);
+const COMPANY_FIXTURE = "sample-brief.json";
+const PERSON_FIXTURE = "sample-person-brief.json";
+
+/** Resolve fixtures for local, dist/, and Vercel serverless (cwd + traced copy). */
+async function resolveFixturePath(filename: string): Promise<string> {
+  const candidates = [
+    path.join(process.cwd(), "fixtures", filename),
+    path.resolve(__dirname, "../../fixtures", filename),
+    path.resolve(__dirname, "../../../fixtures", filename),
+    path.resolve(__dirname, "../../../../fixtures", filename),
+  ];
+  for (const candidate of candidates) {
+    try {
+      await access(candidate, fsConstants.R_OK);
+      return candidate;
+    } catch {
+      // try next
+    }
+  }
+  throw new Error(
+    `ENOENT fixture ${filename} (tried: ${candidates.join(" | ")})`,
+  );
+}
 
 export function getOfferParams(overrides?: Partial<OfferParams>): OfferParams {
   return {
@@ -46,7 +65,8 @@ export function getOfferParams(overrides?: Partial<OfferParams>): OfferParams {
 export async function loadFixtureBrief(
   offerParams?: OfferParams,
 ): Promise<ProspectBrief> {
-  const raw = JSON.parse(await readFile(FIXTURE_PATH, "utf8")) as ProspectBrief;
+  const fixturePath = await resolveFixturePath(COMPANY_FIXTURE);
+  const raw = JSON.parse(await readFile(fixturePath, "utf8")) as ProspectBrief;
   const brief = ProspectBriefSchema.parse(raw);
   const params = offerParams ?? getOfferParams();
   return {
@@ -65,8 +85,9 @@ export async function loadPersonFixtureBrief(input: {
   focus?: ResearchFocusKey[];
   offerParams?: OfferParams;
 }): Promise<ProspectBrief> {
+  const fixturePath = await resolveFixturePath(PERSON_FIXTURE);
   const raw = JSON.parse(
-    await readFile(PERSON_FIXTURE_PATH, "utf8"),
+    await readFile(fixturePath, "utf8"),
   ) as ProspectBrief;
   const params = input.offerParams ?? getOfferParams();
   const focus = input.focus ?? [];
