@@ -10,12 +10,12 @@ const MOBILE_AT = /(\+43|0043|0)\s*6\d[\d\s/-]{6,}/g;
 
 export const AI_DISCLOSURE_DE = [
   "Hallo, ich bin ein KI-Assistent von BetterSales (Florian & Henning, Vienna Hackathon), keine Person.",
-  "Zweck dieses Gesprächs: anhand öffentlicher Firmendaten einen kurzen, freiwilligen Sales-Call führen.",
+  "Zweck dieses Gesprächs: anhand öffentlicher Firmendaten einen kurzen, freiwilligen Sales-Call zu führen und BetterSales als Tool für bessere Sales-Calls vorzustellen.",
   "Sie können jederzeit abbrechen, „Stop“ sagen oder eine Person verlangen.",
 ].join(" ");
 
 export const AI_DISCLOSURE_EN =
-  "Hello — I am an AI assistant from BetterSales (Florian & Henning, Vienna Hackathon), not a human. Purpose: a short voluntary sales conversation using public company-website facts. You may stop anytime or ask for a human.";
+  "Hello — I am an AI assistant from BetterSales (Florian & Henning, Vienna Hackathon), not a human. Purpose: a short voluntary video sales conversation using public company-website facts to introduce BetterSales as a tool for better sales calls. You may stop anytime or ask for a human.";
 
 export const COMPLIANCE_CARD = [
   "Public pages only — no login / no paywall scrape",

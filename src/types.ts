@@ -15,7 +15,7 @@ export const ProspectBriefSchema = z.object({
   talkingPoints: z.array(z.string()).max(3),
   suggestedOffer: z.string(),
   complianceNotes: z.array(z.string()),
-  /** Parameterized ICP used when generating the brief (not a fixed product). */
+  /** ICP used when generating the brief (demo default: sales-call businesses). */
   icp: z.string().optional(),
   researchProvider: z.enum(["olostep", "apify", "fixture", "manual"]).optional(),
 });

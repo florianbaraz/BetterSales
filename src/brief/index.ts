@@ -87,9 +87,8 @@ export function buildProspectBrief(input: {
     facts.tagline?.trim() ||
     `${companyName}: öffentliche Website-Fakten für Sales-Brief. ICP: ${offerParams.icp}`;
 
-  const suggestedOffer =
-    (facts.ctaOrOffers ?? [])[0] ||
-    `${offerParams.offer} — angepasst an ${companyName} (${offerParams.icp})`;
+  // Demo sells BetterSales itself; personalize with prospect company + ICP.
+  const suggestedOffer = `${offerParams.offer} — angepasst an ${companyName} (${offerParams.icp})`;
 
   const brief: ProspectBrief = {
     companyName,
@@ -137,7 +136,7 @@ export function briefToMazedMarkdown(brief: ProspectBrief): string {
     "## Talking points (max 3)",
     ...brief.talkingPoints.map((p, i) => `${i + 1}. ${p}`),
     "",
-    "## Suggested offer (parameterized)",
+    "## Suggested offer (BetterSales self-sell, personalized)",
     brief.suggestedOffer,
     "",
     "## Sources (provenance — cite only these)",
@@ -147,7 +146,7 @@ export function briefToMazedMarkdown(brief: ProspectBrief): string {
     ...brief.complianceNotes.map((n) => `- ${n}`),
     "",
     "---",
-    "Instructions for Mazed agent: Only use facts from this brief. If unknown, say you don't know. Never invent registry numbers, pricing, or personal emails. Start with AI disclosure (DE). No cold-dial of scraped numbers.",
+    "Instructions for Mazed agent: Sell BetterSales itself to this prospect (sales-call businesses). Personalize with facts from this brief only. If unknown, say you don't know. Never invent registry numbers, pricing, or personal emails. Start with AI disclosure (DE). Video session. No cold-dial of scraped numbers.",
   ];
   return lines.filter((l) => l !== null).join("\n");
 }
