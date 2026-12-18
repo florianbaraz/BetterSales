@@ -43,8 +43,8 @@ export const INCOME_BANDS = [
 
 export const IncomeBandSchema = z.object({
   band: z.enum(INCOME_BANDS),
-  /** Capped at low: income is always an inference from role/seniority. */
-  confidence: z.enum(["unknown", "low"]),
+  /** Inference from role/seniority; medium only for a first-party-evidenced top role + strong identity. */
+  confidence: z.enum(["unknown", "low", "medium"]),
   basis: z.string(),
 });
 
@@ -55,6 +55,8 @@ export const EnrichmentSchema = z.object({
   identityMatch: z.enum(["strong", "likely", "weak", "none"]),
   identityNote: z.string().optional(),
   incomeBand: IncomeBandSchema,
+  /** Why the Grok pass was not used (timeout, HTTP error, no key) — heuristic runs only. */
+  fallbackReason: z.string().optional(),
   sourcesConsidered: z.number().int().nonnegative(),
   generatedAt: z.string(),
 });

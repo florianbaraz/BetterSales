@@ -48,7 +48,7 @@ Company mode: switch to **Company URL**, same copy → Mazed path.
 | `OLOSTEP_API_KEY` | Preferred research (public page scrape) | Live research |
 | `APIFY_TOKEN` | Fallback Website Content Crawler (public sites; **not** LinkedIn-primary) | Live research fallback |
 | `XAI_API_KEY` | Grok enrichment pass after person scrape (sorted signals, income band, summary). Without it a keyword heuristic runs | Good person briefs |
-| `XAI_MODEL` / `XAI_BASE_URL` / `XAI_TIMEOUT_MS` | Defaults `grok-4.7` / `https://api.grok.com/v1` / `24000` | Optional |
+| `XAI_MODEL` / `XAI_BASE_URL` / `XAI_TIMEOUT_MS` | Defaults `grok-4.7` / `https://api.grok.com/v1` / `45000` (capped by remaining route budget). `XAI_REASONING_EFFORT` default `low` | Optional |
 | `GITHUB_TOKEN` | Higher rate limit for GitHub public-profile lookups | Optional |
 | `PERSON_SCRAPE_BUDGET_MS` | Person fetch budget (default `26000`; with the xAI timeout keeps SSE under Vercel's 60s) | Optional |
 | `MAZED_EMBED_URL` | Optional static share/embed URL | Static video link |

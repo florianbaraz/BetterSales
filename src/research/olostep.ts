@@ -36,6 +36,12 @@ const LLM_SCHEMA = {
   required: ["companyName", "productsOrServices", "summary"],
 } as const;
 
+/** Olostep rejects `country: "AT"` (nodeCountry not available) — opt in via OLOSTEP_COUNTRY. */
+function olostepCountry(): { country?: string } {
+  const c = process.env.OLOSTEP_COUNTRY?.trim();
+  return c ? { country: c } : {};
+}
+
 export type OlostepScrapeResult = {
   facts: RawCompanyFacts;
   sources: Source[];
@@ -77,7 +83,7 @@ export async function scrapeWithOlostep(
       provider: "olostep",
       endpoint: `${OLOSTEP_BASE}/v1/scrapes`,
       url,
-      country: "AT",
+      country: olostepCountry().country ?? "default",
       formats: "markdown,json",
     },
   });
@@ -102,7 +108,7 @@ export async function scrapeWithOlostep(
       body: JSON.stringify({
         url_to_scrape: url,
         formats: ["markdown", "json"],
-        country: "AT",
+        ...olostepCountry(),
         llm_extract: { schema: LLM_SCHEMA },
       }),
       signal: controller.signal,
@@ -173,6 +179,10 @@ async function postOlostepScrape(
     });
     if (!res.ok) {
       const text = await res.text().catch(() => "");
+      if (res.status === 400 && "country" in body && /country/i.test(text)) {
+        const { country: _drop, ...rest } = body;
+        return postOlostepScrape(rest, apiKey, timeoutMs);
+      }
       throw new Error(`Olostep HTTP ${res.status}: ${text.slice(0, 300)}`);
     }
     const data = (await res.json()) as {
@@ -199,7 +209,7 @@ export async function scrapeMarkdownWithOlostep(
   timeoutMs: number,
 ): Promise<{ markdown: string; fetchedAt: string }> {
   const { markdown } = await postOlostepScrape(
-    { url_to_scrape: url, formats: ["markdown"], country: "AT" },
+    { url_to_scrape: url, formats: ["markdown"], ...olostepCountry() },
     apiKey,
     timeoutMs,
   );

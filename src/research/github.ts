@@ -79,6 +79,21 @@ function profileText(user: GithubUser, repos: GithubRepo[]): string {
   return lines.filter(Boolean).join("\n");
 }
 
+/** Verifiable link to the email domain: public email or website on that domain (not free-text company/bio). */
+function verifiedDomain(user: GithubUser, domain: string | null): boolean {
+  if (!domain) return false;
+  const email = user.email?.toLowerCase().split("@")[1];
+  if (email && (email === domain || email.endsWith(`.${domain}`))) return true;
+  try {
+    const raw = user.blog?.trim();
+    if (!raw) return false;
+    const host = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`).hostname.toLowerCase();
+    return host === domain || host.endsWith(`.${domain}`);
+  } catch {
+    return false;
+  }
+}
+
 function pointsAtDomain(user: GithubUser, domain: string | null): boolean {
   if (!domain) return false;
   const brand = domain.split(".").slice(-2)[0] ?? domain;
@@ -136,7 +151,7 @@ export async function lookupGithubProfile(input: {
       signal,
     ).catch(() => [] as GithubRepo[]);
 
-    const firstParty = matchedByEmail || pointsAtDomain(user, domain);
+    const firstParty = matchedByEmail || verifiedDomain(user, domain);
     return {
       id: "",
       kind: "github",

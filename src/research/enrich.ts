@@ -6,8 +6,8 @@
  * schema; falls back to a keyword heuristic. Either way the output passes
  * through `guardEnrichment`, which enforces in code what the prompt asks for:
  * every claim needs a verbatim quote found in a scraped source, `medium` needs
- * a first-party source, namesake risk caps at `low`, income is a band capped at
- * `low` and only exists when a role is evidenced.
+ * a first-party source, namesake risk caps at `low`, income is a band (low; medium
+ * only for a first-party top role with strong identity) and only exists when a role is evidenced.
  */
 import { z } from "zod";
 import { sanitizeContactHints } from "../compliance/index.js";
@@ -220,8 +220,8 @@ export function incomeSignal(band: IncomeBand, evidence?: PersonSignal["evidence
   return {
     key: "income_level",
     label: focusLabel("income_level"),
-    value: `Probable band ${band.band} gross/yr (LOW confidence — estimate from public role/seniority, not verified)`,
-    confidence: "low",
+    value: `Probable band ${band.band} gross/yr (${band.confidence === "medium" ? "MEDIUM" : "LOW"} confidence — estimate from public role/seniority, not verified)`,
+    confidence: band.confidence === "medium" ? "medium" : "low",
     rationale: `${band.basis} · EU/AT: band estimate only, never a verified figure`,
     evidence,
   };
@@ -275,9 +275,14 @@ export function guardEnrichment(
       basis: "Band dropped — no verified public role to base it on",
     };
   } else {
+    const medium =
+      raw.incomeBand.confidence === "medium" &&
+      job.confidence === "medium" &&
+      identity === "strong" &&
+      rawBand === "over €120k";
     incomeBand = {
       band: rawBand,
-      confidence: "low",
+      confidence: medium ? "medium" : "low",
       basis: cleanText(raw.incomeBand.basis || `Estimated from role: ${job.value}`, 300),
     };
   }
@@ -332,12 +337,35 @@ function sentences(text: string): string[] {
     .filter((s) => s.length >= 12 && s.length <= 320);
 }
 
-function heuristicBand(job: string): { band: IncomeBand["band"]; basis: string } {
+const TOP_ROLE = /\b(ceo|founder|co-?founder|gründer|geschäftsführer|inhaber|owner|chairman|president)\b/i;
+const NEWS_OR_REFERENCE = /wikipedia\.org|news|forbes|bloomberg|reuters|handelsblatt|faz\.net|spiegel|derstandard|orf\.at|cnbc|ft\.com|wsj\.com|nytimes/i;
+
+/** Public prominence from search docs: knowledge panel or several reference/news hits naming the lead. */
+function publicProminence(docs: ScrapedDoc[], leadName: string): { prominent: boolean; note: string } {
+  const full = matchNorm(nameParts(leadName).full);
+  const search = docs.filter((d) => d.kind === "web_search");
+  const panel = search.some((d) => /^Knowledge panel: /m.test(d.text) && matchNorm(d.text).includes(full));
+  const refHits = search
+    .flatMap((d) => d.text.split("\n").filter((l) => /^\d+\. /.test(l)))
+    .filter((l) => matchNorm(l).includes(full) && NEWS_OR_REFERENCE.test(l)).length;
+  const prominent = Boolean(full) && (panel || refHits >= 2);
+  return {
+    prominent,
+    note: panel ? "knowledge panel in public search" : `${refHits} news/reference search hit(s) naming the lead`,
+  };
+}
+
+function heuristicBand(
+  job: string,
+  prominence: { prominent: boolean; note: string },
+): { band: IncomeBand["band"]; basis: string } {
   if (/\b(student(in)?|phd)\b/i.test(job)) {
     return { band: "under €30k", basis: "Student / PhD role on public page" };
   }
-  if (/\b(ceo|founder|co-?founder|gründer|geschäftsführer|inhaber|owner)\b/i.test(job)) {
-    return { band: "unknown", basis: "Founder/owner income varies too widely to band" };
+  if (TOP_ROLE.test(job)) {
+    return prominence.prominent
+      ? { band: "over €120k", basis: `Publicly evidenced founder/CEO of a widely covered company (${prominence.note})` }
+      : { band: "unknown", basis: "Founder/owner of a small or unknown company — income varies too widely to band" };
   }
   if (/\b(head of|director|vp|cto|cfo|coo|senior|principal|lead|professor)\b/i.test(job)) {
     return { band: "€80–120k", basis: "Senior/leadership role (AT market heuristic)" };
@@ -353,6 +381,7 @@ export function heuristicEnrichment(
   docs: ScrapedDoc[],
   leadName: string,
   leadEmail: string,
+  fallbackReason = "XAI_API_KEY not set",
 ): RawEnrichment {
   const { surname } = nameParts(leadName);
   const aboutPerson = (d: ScrapedDoc, s: string) =>
@@ -397,7 +426,11 @@ export function heuristicEnrichment(
   push("bio", find(BIO, false), "Organic keyword on a lead-related public page");
   push("sustainability", find(SUSTAIN, false), "Sustainability keyword on a lead-related public page");
 
-  const band = job ? heuristicBand(job.sentence) : { band: "unknown" as const, basis: "No role evidence" };
+  const prominence = publicProminence(docs, leadName);
+  const band = job
+    ? heuristicBand(job.sentence, prominence)
+    : { band: "unknown" as const, basis: "No role evidence" };
+  const role = job?.sentence.match(JOB)?.[0];
   const github = docs.find((d) => d.kind === "github");
   const company = github?.text.match(/^Company: (.+)$/m)?.[1]?.trim();
   const domain = emailDomain(leadEmail);
@@ -410,14 +443,26 @@ export function heuristicEnrichment(
   return {
     identity: { match: sourceIdentity(docs, leadName), note: "Computed from sources (heuristic mode)" },
     summary: [
-      job ? `${leadName}: ${job.sentence.slice(0, 180)}` : `${leadName}: no explicit public role found.`,
+      role
+        ? `${leadName} — ${role.toUpperCase().length <= 4 ? role.toUpperCase() : role}${company || brand ? ` (${company || brand})` : ""}, per ${job!.doc.firstParty ? "a first-party" : "a third-party"} public source.`
+        : `${leadName}: no explicit public role found.`,
+      prominence.prominent ? `Widely covered in public search (${prominence.note}).` : "",
       `${docs.length} public source(s) reviewed (${firstParty} first-party).`,
-      "Keyword heuristics only — set XAI_API_KEY for the Grok enrichment pass. Treat every signal as a hypothesis.",
-    ].join(" "),
+      `Keyword heuristic brief — Grok pass unavailable (${fallbackReason}). Treat every signal as a hypothesis.`,
+    ].filter(Boolean).join(" "),
     employerOrProject: company || brand || "",
     companyOffering: "",
     signals,
-    incomeBand: { band: band.band, confidence: band.band === "unknown" ? "unknown" : "low", basis: band.basis },
+    incomeBand: {
+      band: band.band,
+      confidence:
+        band.band === "unknown"
+          ? "unknown"
+          : band.band === "over €120k" && job?.doc.firstParty
+            ? "medium"
+            : "low",
+      basis: band.basis,
+    },
     talkingPoints: job ? [`Open with their public role: ${job.sentence.slice(0, 140)}`] : [],
     painPoints: [],
   };
@@ -431,7 +476,9 @@ export function xaiConfig() {
     apiKey: (process.env.XAI_API_KEY || process.env.GROK_API_KEY || "").trim(),
     baseUrl: (process.env.XAI_BASE_URL || "https://api.grok.com/v1").replace(/\/$/, ""),
     model: (process.env.XAI_MODEL || "grok-4.7").trim(),
-    timeoutMs: Number.isFinite(timeout) && timeout > 0 ? timeout : 24_000,
+    timeoutMs: Number.isFinite(timeout) && timeout > 0 ? timeout : 45_000,
+    /** Reasoning models (grok-4.x) are slow on default effort; "none" omits the parameter. */
+    reasoningEffort: (process.env.XAI_REASONING_EFFORT || "low").trim().toLowerCase(),
   };
 }
 
@@ -500,7 +547,7 @@ function llmJsonSchema() {
         required: ["band", "confidence", "basis"],
         properties: {
           band: { type: "string", enum: [...INCOME_BANDS] },
-          confidence: { type: "string", enum: ["unknown", "low"] },
+          confidence: { type: "string", enum: ["unknown", "low", "medium"] },
           basis: { type: "string" },
         },
       },
@@ -520,9 +567,10 @@ Rules:
 - Confidence: "medium" only when a first-party source states it explicitly about the lead; "low" for inferences or namesake risk; "unknown" when there is no evidence. Never higher than medium.
 - vegan / bio (organic) / sustainability: only when the lead, or their own company/project, explicitly expresses it. A company selling organic products is low-confidence evidence of interest. Generic marketing copy of a large employer is not evidence.
 - personal_attitudes: values or working style the lead expresses in their own words (bio, about text, talks). Tone only, no psychology.
-- incomeBand: probable annual gross income band in EUR for Austria, based ONLY on evidenced role, seniority and company type. confidence "low", or "unknown" with band "unknown" when the role is not evidenced. Never an exact figure.
+- incomeBand: probable annual gross income band in EUR, based ONLY on evidenced role, seniority and company type. Never an exact figure. "unknown" (band and confidence) only when the role is not evidenced.
+  Founders/CEOs: do NOT default to unknown. If the sources show the lead founded/leads a large or widely covered company (knowledge panel, Wikipedia/news coverage, investor-relations page), use "over €120k" — confidence "medium" when a first-party source confirms the role, else "low". Small/unknown startups: "low" with your best band, or "unknown" if nothing indicates company size.
 - Do not infer or mention health, religion, political opinions, sexual orientation, ethnicity, trade-union membership or family details. Do not output private emails, phone numbers or home addresses.
-- summary: 2–4 sentences on who the lead is professionally and what matters for the conversation; state uncertainty plainly.
+- summary: 2–4 sentences YOU write (synthesize — never paste raw bios, headings or search snippets) on who the lead is professionally, their company and what matters for the sales conversation; state uncertainty plainly.
 - talkingPoints (max 3): concrete, grounded in the evidenced signals, for selling the SELLER OFFER without overpromising. painPoints (max 3): plausible needs given their role.
 - English output.`;
 
@@ -568,10 +616,15 @@ function responseText(data: unknown): string {
   throw new Error("xAI response had no output text");
 }
 
-async function callXai(userPrompt: string): Promise<RawEnrichment> {
+async function callXai(
+  userPrompt: string,
+  timeoutMs: number,
+  withReasoning = true,
+): Promise<RawEnrichment> {
   const cfg = xaiConfig();
+  const effort = withReasoning && cfg.reasoningEffort !== "none" ? cfg.reasoningEffort : null;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), cfg.timeoutMs);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(`${cfg.baseUrl}/responses`, {
       method: "POST",
@@ -581,6 +634,8 @@ async function callXai(userPrompt: string): Promise<RawEnrichment> {
       },
       body: JSON.stringify({
         model: cfg.model,
+        store: false,
+        ...(effort ? { reasoning: { effort } } : {}),
         input: [
           { role: "system", content: SYSTEM_PROMPT },
           { role: "user", content: userPrompt },
@@ -598,13 +653,17 @@ async function callXai(userPrompt: string): Promise<RawEnrichment> {
     });
     if (!res.ok) {
       const body = await res.text().catch(() => "");
+      if (effort && res.status === 400 && /reasoning|effort/i.test(body)) {
+        clearTimeout(timer);
+        return callXai(userPrompt, timeoutMs, false);
+      }
       throw new Error(`xAI HTTP ${res.status}: ${body.slice(0, 300)}`);
     }
     const text = responseText(await res.json());
     return RawEnrichmentSchema.parse(JSON.parse(text));
   } catch (err) {
     if (controller.signal.aborted) {
-      throw new Error(`xAI timed out after ${Math.round(cfg.timeoutMs / 1000)}s`);
+      throw new Error(`xAI timed out after ${Math.round(timeoutMs / 1000)}s (model ${cfg.model})`);
     }
     throw err;
   } finally {
@@ -621,6 +680,8 @@ export async function enrichPerson(input: {
   offer: string;
   docs: ScrapedDoc[];
   onProgress?: ResearchProgressSink;
+  /** Absolute epoch ms the whole request must finish by (serverless maxDuration). */
+  deadlineAt?: number;
 }): Promise<PersonEnrichment> {
   const { onProgress, docs } = input;
   const cfg = xaiConfig();
@@ -659,17 +720,34 @@ export async function enrichPerson(input: {
         message: `Grok still reading sources (${Math.round((Date.now() - startedAt) / 1000)}s)`,
       });
     }, 5000);
+    const timeoutMs = input.deadlineAt
+      ? Math.max(5_000, Math.min(cfg.timeoutMs, input.deadlineAt - Date.now() - 2_500))
+      : cfg.timeoutMs;
     try {
-      const raw = await callXai(buildUserPrompt(input));
+      const raw = await callXai(buildUserPrompt(input), timeoutMs);
       result = guardEnrichment(raw, { ...ctx, provider: "xai", model: cfg.model });
+      emitProgress(onProgress, {
+        type: "status",
+        step: "enrich_llm_ok",
+        message: `Grok (${cfg.model}) answered in ${Math.round((Date.now() - startedAt) / 1000)}s`,
+      });
     } catch (err) {
-      const msg = `xAI enrichment failed (${err instanceof Error ? err.message : String(err)}) — using keyword heuristic`;
+      const reason = err instanceof Error ? err.message : String(err);
+      const msg = `xAI enrichment failed (${reason}) — using keyword heuristic`;
+      console.warn("[enrich] xAI fallback", {
+        reason,
+        model: cfg.model,
+        baseUrl: cfg.baseUrl,
+        timeoutMs,
+        elapsedMs: Date.now() - startedAt,
+      });
       fallbackWarnings.push(msg);
       emitProgress(onProgress, { type: "warning", message: msg });
-      result = guardEnrichment(heuristicEnrichment(docs, input.leadName, input.leadEmail), {
+      result = guardEnrichment(heuristicEnrichment(docs, input.leadName, input.leadEmail, reason), {
         ...ctx,
         provider: "heuristic",
       });
+      result.meta.fallbackReason = reason.slice(0, 300);
     } finally {
       clearInterval(heartbeat);
     }
@@ -681,6 +759,7 @@ export async function enrichPerson(input: {
       ...ctx,
       provider: "heuristic",
     });
+    result.meta.fallbackReason = "XAI_API_KEY not set";
   }
   result.warnings.unshift(...fallbackWarnings);
   for (const w of result.warnings.slice(fallbackWarnings.length)) {
