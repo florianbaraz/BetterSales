@@ -31,9 +31,16 @@ import {
   researchCompany,
   researchLead,
 } from "../research/index.js";
+import { guardEnrichment } from "../research/enrich.js";
+import {
+  classifyEmailDomain,
+  universityBaseDomain,
+} from "../research/lead-sources.js";
 import {
   buildPublicLeadUrls,
   isLinkedInUrl,
+  pickFollowUpLinks,
+  planLeadSources,
 } from "../research/person.js";
 import { detectCallConstraints } from "../session/constraints.js";
 import { FileBriefStore } from "../store/file-store.js";
@@ -51,9 +58,221 @@ const KEYS = [
   "USE_FIXTURE",
   "OFFER",
   "ICP",
+  "XAI_API_KEY",
+  "GROK_API_KEY",
+  "XAI_BASE_URL",
+  "XAI_MODEL",
+  "XAI_TIMEOUT_MS",
+  "GITHUB_TOKEN",
+  "PERSON_SCRAPE_BUDGET_MS",
 ] as const;
 
 let networkCalls = 0;
+
+type MockRoute = (
+  url: string,
+  init?: RequestInit,
+) => Response | null | Promise<Response | null>;
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+/** Swap the network fence for a scripted router; unknown URLs throw. */
+async function withMockFetch<T>(
+  route: MockRoute,
+  fn: (calls: string[]) => Promise<T>,
+): Promise<T> {
+  const fenced = globalThis.fetch;
+  const calls: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url =
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    calls.push(url);
+    const res = await route(url, init);
+    if (!res) throw new Error(`QA mock: unexpected fetch ${url}`);
+    return res;
+  }) as typeof fetch;
+  try {
+    return await fn(calls);
+  } finally {
+    globalThis.fetch = fenced;
+  }
+}
+
+async function withEnv<T>(
+  vars: Record<string, string>,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const saved = new Map<string, string | undefined>();
+  for (const [k, v] of Object.entries(vars)) {
+    saved.set(k, process.env[k]);
+    process.env[k] = v;
+  }
+  try {
+    return await fn();
+  } finally {
+    for (const [k, v] of saved) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
+const LEAD_PAGES: Record<string, string> = {
+  "https://tulimoa.com/":
+    "# Tulimoa\nTulimoa builds AI tools for sales teams in Vienna.\nWe care about sustainable software and climate-friendly hosting.",
+  "https://tulimoa.com/about":
+    "## About\nFlorian Baraz is the founder of Tulimoa and builds sales tooling.\nFlorian is passionate about practical AI that respects people's time.\nMobil: +43 660 1234567",
+  "https://tulimoa.com/team": "404 Not Found",
+  "https://tulimoa.com/impressum":
+    "Impressum\nTulimoa e.U., Inhaber: Florian Baraz, Wien. Unternehmensgegenstand: Softwareentwicklung.",
+  "https://viennaconf.example/speakers/florian-baraz":
+    "Vienna Conf 2026 speakers\nSpeaker: Florian Baraz. Builder of BetterSales and other hackathon projects.",
+};
+
+const SEARCH_HITS = [
+  {
+    title: "Florian Baraz – Founder – Tulimoa | LinkedIn",
+    link: "https://at.linkedin.com/in/florianbaraz",
+    snippet: "Founder at Tulimoa · Vienna",
+    position: 1,
+  },
+  {
+    title: "Florian Baraz (fbaraz) · GitHub",
+    link: "https://github.com/fbaraz",
+    snippet: "Florian Baraz builds things.",
+    position: 2,
+  },
+  {
+    title: "Florian Baraz — Speaker",
+    link: "https://viennaconf.example/speakers/florian-baraz",
+    snippet: "Talk on pragmatic AI sales tooling.",
+    position: 3,
+  },
+  {
+    title: "Some unrelated page",
+    link: "https://example.org/other",
+    snippet: "Nothing about this lead.",
+    position: 4,
+  },
+];
+
+type XaiMode = "ok" | "error";
+
+/** Scripted Olostep + GitHub + xAI for the Florian / tulimoa.com lead. */
+function leadRouter(opts: { xai: XaiMode; xaiBodies: string[] }): MockRoute {
+  return async (url, init) => {
+    if (url === "https://api.olostep.com/v1/scrapes") {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        url_to_scrape: string;
+        parser?: { id: string };
+      };
+      if (body.parser?.id === "@olostep/google-search") {
+        return jsonResponse({
+          result: { json_content: JSON.stringify({ organic: SEARCH_HITS }) },
+        });
+      }
+      const page = LEAD_PAGES[body.url_to_scrape];
+      if (page === undefined) return jsonResponse({ error: "not mocked" }, 404);
+      return jsonResponse({ result: { markdown_content: page } });
+    }
+    if (url.startsWith("https://api.github.com/search/users")) {
+      const q = decodeURIComponent(new URL(url).searchParams.get("q") ?? "");
+      return jsonResponse({ items: q.includes("in:email") ? [] : [{ login: "fbaraz" }] });
+    }
+    if (url === "https://api.github.com/users/fbaraz") {
+      return jsonResponse({
+        login: "fbaraz",
+        html_url: "https://github.com/fbaraz",
+        name: "Florian Baraz",
+        blog: "https://tulimoa.com",
+        bio: "Founder @ Tulimoa. Building AI sales tools.",
+        public_repos: 12,
+        followers: 30,
+      });
+    }
+    if (url.startsWith("https://api.github.com/users/fbaraz/repos")) {
+      return jsonResponse([
+        { name: "BetterSales", description: "research → brief → video call", language: "TypeScript" },
+      ]);
+    }
+    if (url === "https://api.grok.com/v1/responses") {
+      const raw = String(init?.body ?? "");
+      opts.xaiBodies.push(raw);
+      if (opts.xai === "error") return jsonResponse({ error: "overloaded" }, 503);
+      const prompt = (JSON.parse(raw) as { input: Array<{ content: string }> }).input[1]!.content;
+      const ids = new Map<string, string>();
+      for (const m of prompt.matchAll(/\[(S\d+)\] kind=\S+ firstParty=\S+ url=(\S+)/g)) {
+        ids.set(m[2]!, m[1]!);
+      }
+      const id = (u: string) => ids.get(u) ?? "S99";
+      const out = {
+        identity: { match: "strong", note: "About page names the lead" },
+        summary:
+          "Florian Baraz founded Tulimoa, a Vienna studio building AI sales tools. Reach him at florian@tulimoa.com.",
+        employerOrProject: "Tulimoa",
+        companyOffering: "AI tools for sales teams",
+        signals: [
+          {
+            key: "job_profession",
+            value: "Founder / owner of Tulimoa (e.U.)",
+            confidence: "medium",
+            rationale: "About page and Impressum",
+            evidence: [{ sourceId: id("https://tulimoa.com/about"), quote: "Florian Baraz is the founder of Tulimoa" }],
+          },
+          {
+            key: "personal_attitudes",
+            value: "Values pragmatic building",
+            confidence: "medium",
+            rationale: "Own profile wording",
+            evidence: [{ sourceId: id("https://viennaconf.example/speakers/florian-baraz"), quote: "Builder of BetterSales and other hackathon projects" }],
+          },
+          {
+            key: "vegan",
+            value: "Vegan lifestyle",
+            confidence: "low",
+            rationale: "Invented by the model",
+            evidence: [{ sourceId: id("https://tulimoa.com/about"), quote: "Florian eats only plants every single day" }],
+          },
+          {
+            key: "sustainability",
+            value: "Company stresses sustainable software and climate-friendly hosting",
+            confidence: "medium",
+            rationale: "Homepage statement",
+            evidence: [{ sourceId: id("https://tulimoa.com/"), quote: "We care about sustainable software and climate-friendly hosting." }],
+          },
+        ],
+        incomeBand: { band: "€50–80k", confidence: "low", basis: "Founder of a small e.U. studio" },
+        talkingPoints: [
+          "He builds sales tooling himself — show how BetterSales saves prep time",
+          "Sustainability matters to Tulimoa — mention lean hosting",
+          "Keep it practical: one concrete workflow demo",
+        ],
+        painPoints: ["Time spent on manual prospect research"],
+      };
+      return jsonResponse({
+        output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(out) }] }],
+      });
+    }
+    return null;
+  };
+}
+
+type FeedEvent = { type: string; step?: string; url?: string; message?: string };
+
+function collect(events: FeedEvent[]) {
+  return (e: Record<string, unknown>) =>
+    events.push({
+      type: String(e.type),
+      step: e.step ? String(e.step) : undefined,
+      url: e.url ? String(e.url) : undefined,
+      message: e.message ? String(e.message) : undefined,
+    });
+}
 
 function installNetworkFence(): () => void {
   const original = globalThis.fetch;
@@ -454,7 +673,6 @@ const checks: Check[] = [
       const urls = buildPublicLeadUrls({
         leadName: "Florian Baraz",
         leadEmail: "florian@tulimoa.com",
-        focus: [],
         companyUrl: "https://www.linkedin.com/in/someone",
       });
       assert.equal(urls.some((u) => isLinkedInUrl(u)), false);
@@ -575,25 +793,258 @@ const checks: Check[] = [
   {
     name: "live-path scrape miss fails without silent fixture",
     async run() {
-      // Keys cleared + network fenced by QA harness → scrape fails → error (no fixture)
-      await assert.rejects(
-        () =>
-          researchLead({
-            leadName: "Grace Hopper",
-            leadEmail: "grace@navy.example",
-            consentGranted: true,
-            forceFixture: false,
-          }),
-        (err: unknown) => {
-          const msg = err instanceof Error ? err.message : String(err);
-          assert.match(msg, /Live person research failed/);
-          assert.match(msg, /Grace Hopper/);
-          assert.match(msg, /grace@navy\.example/);
-          assert.match(msg, /explicitly opted in/i);
-          assert.equal(/tulimoa/i.test(msg), false);
-          return true;
+      // Scraper keys cleared; the keyless GitHub lookup is the only call and it fails offline.
+      await withMockFetch(
+        (url) => {
+          if (url.startsWith("https://api.github.com/")) {
+            throw new Error("offline");
+          }
+          return null;
+        },
+        async (calls) => {
+          await assert.rejects(
+            () =>
+              researchLead({
+                leadName: "Grace Hopper",
+                leadEmail: "grace@navy.example",
+                consentGranted: true,
+                forceFixture: false,
+              }),
+            (err: unknown) => {
+              const msg = err instanceof Error ? err.message : String(err);
+              assert.match(msg, /Live person research failed/);
+              assert.match(msg, /Grace Hopper/);
+              assert.match(msg, /grace@navy\.example/);
+              assert.match(msg, /explicitly opted in/i);
+              assert.equal(/tulimoa/i.test(msg), false);
+              return true;
+            },
+          );
+          assert.ok(calls.every((u) => u.startsWith("https://api.github.com/")));
         },
       );
+    },
+  },
+  {
+    name: "lead source plan goes beyond the domain root without guessing",
+    async run() {
+      const company = planLeadSources({
+        leadName: "Florian Baraz",
+        leadEmail: "florian@tulimoa.com",
+        companyUrl: "https://www.linkedin.com/in/florianbaraz",
+      });
+      const urls = company.map((p) => p.url);
+      for (const path of ["/", "/about", "/team", "/impressum"]) {
+        assert.ok(urls.includes(`https://tulimoa.com${path}`), `missing ${path}`);
+      }
+      assert.ok(company.some((p) => p.kind === "web_search" && /tulimoa/.test(p.query ?? "")));
+      assert.ok(company.some((p) => p.kind === "web_search" && p.query === '"Florian Baraz"'));
+      assert.ok(company.some((p) => p.kind === "github"));
+      assert.equal(urls.some((u) => isLinkedInUrl(u)), false);
+      assert.equal(urls.some((u) => /^https:\/\/github\.com\//.test(u)), false, "no guessed GitHub usernames");
+
+      const freemail = planLeadSources({ leadName: "Ada Lovelace", leadEmail: "ada.l@gmail.com" });
+      assert.equal(freemail.some((p) => /gmail\.com/.test(p.url) && p.kind === "domain_page"), false);
+      assert.ok(freemail.some((p) => p.kind === "web_search"));
+
+      const uni = planLeadSources({ leadName: "Max Muster", leadEmail: "e1234567@student.tuwien.ac.at" });
+      assert.equal(universityBaseDomain("student.tuwien.ac.at"), "tuwien.ac.at");
+      assert.ok(uni.some((p) => p.query === '"Max Muster" site:tuwien.ac.at'));
+      assert.equal(uni.some((p) => p.kind === "domain_page"), false);
+
+      assert.equal(classifyEmailDomain("florianbaraz.com", "Florian Baraz"), "personal");
+      assert.equal(classifyEmailDomain("mail.tulimoa.com", "Florian Baraz"), "company");
+
+      const follow = pickFollowUpLinks(SEARCH_HITS, "Florian Baraz", new Set());
+      assert.deepEqual(follow, [
+        "https://github.com/fbaraz",
+        "https://viennaconf.example/speakers/florian-baraz",
+      ]);
+      assert.deepEqual(
+        pickFollowUpLinks(SEARCH_HITS, "Florian Baraz", new Set(["https://github.com/fbaraz"])),
+        ["https://viennaconf.example/speakers/florian-baraz"],
+      );
+    },
+  },
+  {
+    name: "enrichment guard drops unquoted claims and caps income + namesakes",
+    async run() {
+      const docs = [
+        {
+          id: "S1",
+          kind: "web_search" as const,
+          url: "https://www.google.com/search?q=x",
+          label: "search",
+          firstParty: false,
+          text: "Ada Lovelace — senior engineer at Example Corp. She is passionate about vegan cooking.",
+          fetchedAt: "2026-12-18T12:00:00.000Z",
+        },
+      ];
+      const out = guardEnrichment(
+        {
+          identity: { match: "strong", note: "" },
+          summary: "Ada is a senior engineer. Mail ada@example.com, mobile +43 664 1234567.",
+          employerOrProject: "Example Corp",
+          companyOffering: "",
+          signals: [
+            { key: "job_profession", value: "Senior engineer", confidence: "medium", rationale: "", evidence: [{ sourceId: "S1", quote: "senior engineer at Example Corp" }] },
+            { key: "vegan", value: "Vegan", confidence: "medium", rationale: "", evidence: [{ sourceId: "S1", quote: "passionate about vegan cooking" }] },
+            { key: "bio", value: "Buys organic", confidence: "low", rationale: "", evidence: [{ sourceId: "S1", quote: "shops at the organic market weekly" }] },
+            { key: "personal_attitudes", value: "Religious", confidence: "low", rationale: "church volunteer", evidence: [{ sourceId: "S1", quote: "senior engineer at Example Corp" }] },
+          ],
+          incomeBand: { band: "€80–120k", confidence: "low", basis: "Senior engineer" },
+          talkingPoints: ["a", "b", "c", "d"],
+          painPoints: [],
+        },
+        { docs, leadName: "Ada Lovelace", focus: [], provider: "xai", model: "qa" },
+      );
+      const by = new Map(out.signals.map((s) => [s.key, s]));
+      assert.equal(out.meta.identityMatch, "weak", "no first-party source → identity capped");
+      assert.equal(by.get("job_profession")!.confidence, "low", "namesake risk caps medium");
+      assert.equal(by.get("vegan")!.confidence, "low");
+      assert.equal(by.get("bio")!.confidence, "unknown", "unquoted claim dropped");
+      assert.equal(by.get("personal_attitudes")!.confidence, "unknown", "special category dropped");
+      assert.equal(out.incomeBand.band, "€80–120k");
+      assert.equal(out.incomeBand.confidence, "low");
+      assert.match(by.get("income_level")!.value, /LOW confidence/);
+      assert.ok(out.signals.every((s) => s.confidence !== "unknown" || s.evidence === undefined));
+      const ranks = out.signals.map((s) => ({ unknown: 0, low: 1, medium: 2 })[s.confidence]);
+      assert.deepEqual(ranks, [...ranks].sort((a, b) => b - a), "signals sorted by confidence");
+      assert.equal(out.summary.includes("ada@example.com"), false);
+      assert.equal(out.summary.includes("664 1234567"), false);
+      assert.match(out.summary, /Identity uncertain/);
+      assert.equal(out.talkingPoints.length, 3);
+      assert.ok(out.warnings.some((w) => /Dropped 2/.test(w)));
+
+      const noJob = guardEnrichment(
+        {
+          identity: { match: "strong", note: "" },
+          summary: "x",
+          employerOrProject: "",
+          companyOffering: "",
+          signals: [],
+          incomeBand: { band: "over €120k", confidence: "low", basis: "vibes" },
+          talkingPoints: [],
+          painPoints: [],
+        },
+        { docs, leadName: "Ada Lovelace", focus: ["income_level"], provider: "xai" },
+      );
+      assert.equal(noJob.incomeBand.band, "unknown", "no role evidence → no band");
+      assert.equal(noJob.signals.length, 1);
+      assert.equal(noJob.signals[0]!.confidence, "unknown");
+    },
+  },
+  {
+    name: "live person path: public sources → Grok enrichment → sorted brief + SSE",
+    async run() {
+      const xaiBodies: string[] = [];
+      const events: FeedEvent[] = [];
+      const result = await withEnv(
+        { OLOSTEP_API_KEY: "qa-fake-olostep", XAI_API_KEY: "qa-fake-xai" },
+        () =>
+          withMockFetch(leadRouter({ xai: "ok", xaiBodies }), () =>
+            researchLead({
+              leadName: "Florian Baraz",
+              leadEmail: "florian@tulimoa.com",
+              consentGranted: true,
+              url: "https://www.linkedin.com/in/florianbaraz",
+              onProgress: collect(events),
+            }),
+          ),
+      );
+      const brief = result.brief;
+      assert.equal(result.provider, "olostep");
+      assert.equal(brief.enrichment?.provider, "xai");
+      assert.equal(brief.enrichment?.model, "grok-4.7");
+      assert.equal(brief.enrichment?.identityMatch, "strong");
+      assert.deepEqual(brief.enrichment?.incomeBand, {
+        band: "€50–80k",
+        confidence: "low",
+        basis: "Founder of a small e.U. studio",
+      });
+      const order = (brief.personSignals ?? []).map((s) => `${s.key}:${s.confidence}`);
+      assert.deepEqual(order, [
+        "job_profession:medium",
+        "sustainability:medium",
+        "personal_attitudes:low",
+        "income_level:low",
+        "vegan:unknown",
+        "bio:unknown",
+      ]);
+      const job = brief.personSignals!.find((s) => s.key === "job_profession")!;
+      assert.equal(job.evidence?.[0]?.url, "https://tulimoa.com/about");
+      assert.match(brief.summary, /founded Tulimoa/);
+      assert.equal(brief.summary.includes("florian@tulimoa.com"), false);
+      assert.equal(brief.companyName, "Tulimoa");
+      assert.equal(brief.domain, "tulimoa.com");
+      assert.deepEqual(brief.productsOrServices, ["AI tools for sales teams"]);
+      assert.match(brief.talkingPoints[0]!, /sales tooling/);
+
+      const sourceUrls = brief.sources.map((s) => s.url);
+      for (const u of [
+        "https://tulimoa.com/",
+        "https://tulimoa.com/about",
+        "https://tulimoa.com/impressum",
+        "https://github.com/fbaraz",
+        "https://viennaconf.example/speakers/florian-baraz",
+      ]) {
+        assert.ok(sourceUrls.includes(u), `missing source ${u}`);
+      }
+      assert.equal(sourceUrls.includes("https://tulimoa.com/team"), false, "404 page dropped");
+      assert.equal(sourceUrls.some((u) => /linkedin/i.test(u)), false);
+
+      assert.equal(xaiBodies.length, 1);
+      const sent = JSON.parse(xaiBodies[0]!) as { model: string; text: { format: { type: string; strict: boolean } } };
+      assert.equal(sent.model, "grok-4.7");
+      assert.equal(sent.text.format.type, "json_schema");
+      assert.equal(sent.text.format.strict, true);
+      assert.equal(xaiBodies[0]!.includes("660 1234567"), false, "mobiles redacted before the LLM");
+      assert.equal(xaiBodies[0]!.includes("qa-fake"), false);
+
+      const steps = events.map((e) => e.step);
+      for (const step of ["url_plan", "search_results", "follow_up", "scrape_summary", "enrich_start", "enrich_input", "enrich_result"]) {
+        assert.ok(steps.includes(step), `SSE missing step ${step}`);
+      }
+      assert.ok(steps.indexOf("enrich_start") > steps.indexOf("scrape_summary"));
+      assert.ok(events.some((e) => e.type === "url" && e.step === "fetch_skip" && /linkedin/.test(e.url ?? "")));
+      assert.ok(events.some((e) => e.type === "signal"));
+
+      const md = briefToMazedMarkdown(brief);
+      requireMarkdownContract(brief, md);
+      assert.match(md, /Probable income band:\*\* €50–80k \(low confidence/);
+      assert.match(md, /identity match: strong/);
+      assert.equal(evaluateBriefQaGate(brief, { publicOnlyAcknowledged: true }).canStartMazed, true);
+    },
+  },
+  {
+    name: "no XAI key or xAI error → heuristic enrichment, still in the feed",
+    async run() {
+      for (const mode of ["no-key", "error"] as const) {
+        const events: FeedEvent[] = [];
+        const env: Record<string, string> = { OLOSTEP_API_KEY: "qa-fake-olostep" };
+        if (mode === "error") env.XAI_API_KEY = "qa-fake-xai";
+        const result = await withEnv(env, () =>
+          withMockFetch(leadRouter({ xai: "error", xaiBodies: [] }), () =>
+            researchLead({
+              leadName: "Florian Baraz",
+              leadEmail: "florian@tulimoa.com",
+              consentGranted: true,
+              onProgress: collect(events),
+            }),
+          ),
+        );
+        const brief = result.brief;
+        assert.equal(brief.enrichment?.provider, "heuristic", mode);
+        const job = brief.personSignals!.find((s) => s.key === "job_profession")!;
+        assert.equal(job.confidence, "medium", mode);
+        assert.match(job.value, /founder of Tulimoa/i);
+        assert.equal(brief.enrichment?.incomeBand.band, "unknown", "founder income not banded");
+        assert.ok(events.some((e) => e.step === "enrich_start"), mode);
+        assert.ok(events.some((e) => e.step === "enrich_result"), mode);
+        const warn = mode === "error" ? /xAI enrichment failed/ : /XAI_API_KEY not set/;
+        assert.ok(result.warnings.some((w) => warn.test(w)), mode);
+        requireMarkdownContract(brief, briefToMazedMarkdown(brief));
+      }
     },
   },
   {
@@ -634,7 +1085,7 @@ async function main(): Promise<void> {
         failed += 1;
         const message = err instanceof Error ? err.message : String(err);
         console.log(`fail ${check.name}`);
-        console.log(`     ${message.split("\n")[0]}`);
+        console.log(`     ${process.env.QA_VERBOSE ? message : message.split("\n")[0]}`);
       }
     }
     if (networkCalls !== 0) {

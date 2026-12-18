@@ -154,6 +154,100 @@ export async function scrapeWithOlostep(
   }
 }
 
+async function postOlostepScrape(
+  body: Record<string, unknown>,
+  apiKey: string,
+  timeoutMs: number,
+): Promise<{ markdown: string; json: unknown }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(1000, timeoutMs));
+  try {
+    const res = await fetch(`${OLOSTEP_BASE}/v1/scrapes`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      throw new Error(`Olostep HTTP ${res.status}: ${text.slice(0, 300)}`);
+    }
+    const data = (await res.json()) as {
+      result?: { markdown_content?: string; json_content?: unknown };
+    };
+    return {
+      markdown: data.result?.markdown_content ?? "",
+      json: data.result?.json_content,
+    };
+  } catch (err) {
+    if (controller.signal.aborted) {
+      throw new Error(`Olostep timed out after ${Math.round(timeoutMs / 1000)}s`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Markdown-only scrape (no Olostep LLM extract) — fast path for person research. */
+export async function scrapeMarkdownWithOlostep(
+  url: string,
+  apiKey: string,
+  timeoutMs: number,
+): Promise<{ markdown: string; fetchedAt: string }> {
+  const { markdown } = await postOlostepScrape(
+    { url_to_scrape: url, formats: ["markdown"], country: "AT" },
+    apiKey,
+    timeoutMs,
+  );
+  return { markdown, fetchedAt: new Date().toISOString() };
+}
+
+export type SearchHit = {
+  title: string;
+  link: string;
+  snippet: string;
+  position: number;
+};
+
+/** Google results via Olostep's pre-built `@olostep/google-search` parser. */
+export async function searchWithOlostep(
+  searchUrl: string,
+  apiKey: string,
+  timeoutMs: number,
+): Promise<{ hits: SearchHit[]; knowledgeGraph?: string; fetchedAt: string }> {
+  const { json } = await postOlostepScrape(
+    {
+      url_to_scrape: searchUrl,
+      formats: ["json"],
+      parser: { id: "@olostep/google-search" },
+    },
+    apiKey,
+    timeoutMs,
+  );
+  const parsed = (typeof json === "string" ? JSON.parse(json) : json) as {
+    organic?: Array<Partial<SearchHit>>;
+    knowledgeGraph?: { title?: string; type?: string; description?: string };
+  } | null;
+  const hits: SearchHit[] = (parsed?.organic ?? [])
+    .filter((h) => h.link && h.title)
+    .slice(0, 8)
+    .map((h, i) => ({
+      title: String(h.title),
+      link: String(h.link),
+      snippet: String(h.snippet ?? ""),
+      position: Number(h.position ?? i + 1),
+    }));
+  const kg = parsed?.knowledgeGraph;
+  const knowledgeGraph = kg?.title
+    ? [kg.title, kg.type, kg.description].filter(Boolean).join(" — ")
+    : undefined;
+  return { hits, knowledgeGraph, fetchedAt: new Date().toISOString() };
+}
+
 export function hasOlostepKey(): boolean {
   return Boolean(process.env.OLOSTEP_API_KEY?.trim());
 }

@@ -14,11 +14,8 @@ import type {
 import { ProspectBriefSchema } from "../types.js";
 import { crawlWithApify, hasApifyToken } from "./apify.js";
 import { hasOlostepKey, scrapeWithOlostep } from "./olostep.js";
-import {
-  buildPublicLeadUrls,
-  inferPersonSignals,
-  researchPersonPages,
-} from "./person.js";
+import { enrichPerson, sortSignals } from "./enrich.js";
+import { buildPublicLeadUrls, researchPersonPages } from "./person.js";
 import {
   emitBriefFields,
   emitProgress,
@@ -166,7 +163,19 @@ export async function loadPersonFixtureBrief(input: {
     leadName,
     leadEmail,
     consent: input.consent,
-    personSignals: signals.length ? signals : raw.personSignals,
+    personSignals: sortSignals(signals.length ? signals : raw.personSignals ?? []),
+    enrichment: {
+      provider: "fixture",
+      identityMatch: "none",
+      identityNote: "Offline fixture — no live public sources were read",
+      incomeBand: {
+        band: "unknown",
+        confidence: "unknown",
+        basis: "Offline fixture — no role evidence, income never invented",
+      },
+      sourcesConsidered: 0,
+      generatedAt: now,
+    },
     suggestedOffer: `${params.offer} — person/lead demo for ${leadName}`,
     icp: params.icp,
     researchProvider: "fixture",
@@ -443,7 +452,6 @@ export async function researchLead(input: {
     const planned = buildPublicLeadUrls({
       leadName,
       leadEmail,
-      focus,
       companyUrl: input.url,
       onProgress,
     });
@@ -469,6 +477,21 @@ export async function researchLead(input: {
       step: "fetch_ok",
       url: fixtureUrl,
       provider: "fixture",
+    });
+    emitProgress(onProgress, {
+      type: "status",
+      step: "enrich_start",
+      message: "Enrichment · offline fixture (no LLM call, no live sources)",
+    });
+    emitProgress(onProgress, {
+      type: "extract",
+      step: "enrich_result",
+      message: "Enrichment done via fixture",
+      fields: {
+        identityMatch: brief.enrichment?.identityMatch ?? "none",
+        incomeBand: `${brief.enrichment?.incomeBand.band ?? "unknown"} (${brief.enrichment?.incomeBand.confidence ?? "unknown"})`,
+        knownSignals: (brief.personSignals ?? []).filter((s) => s.confidence !== "unknown").length,
+      },
     });
     for (const s of brief.personSignals ?? []) {
       emitProgress(onProgress, { type: "signal", signal: s });
@@ -505,35 +528,33 @@ export async function researchLead(input: {
     throw new Error(message);
   }
 
-  emitProgress(onProgress, {
-    type: "status",
-    step: "infer_signals",
-    message: "Inferring person signals (confidence-labeled)",
-  });
-  const personSignals = inferPersonSignals(
-    scraped.facts,
+  const enrichment = await enrichPerson({
+    leadName,
+    leadEmail,
     focus,
+    offer: offerParams.offer,
+    docs: scraped.docs,
     onProgress,
-  );
+  });
+
   const brief = buildPersonBrief({
     leadName,
     leadEmail,
     sources: scraped.sources,
-    facts: scraped.facts,
-    personSignals,
+    enrichment,
     consent,
     offerParams,
     researchProvider: scraped.provider,
     extraComplianceNotes: [
-      "Person/lead research from public pages derived from email domain / optional URL",
-      "LinkedIn scrapers not used as primary (public web preferred)",
+      "Person/lead research from public sources: email-domain pages, public web search, GitHub public API, optional seller URL",
+      "LinkedIn/social pages not fetched (ToS/login wall); search snippets only as low-confidence hints",
     ],
   });
 
   return finish({
     brief,
     provider: scraped.provider,
-    warnings: scraped.warnings,
+    warnings: [...scraped.warnings, ...enrichment.warnings],
     rawPreview: scraped.preview,
   });
 }

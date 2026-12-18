@@ -19,6 +19,7 @@ import {
   isExplicitUseFixture,
   researchIntake,
 } from "../research/index.js";
+import { hasXaiKey, xaiConfig } from "../research/enrich.js";
 import type { ResearchProgressSink } from "../research/progress.js";
 import {
   loadLastBrief,
@@ -52,6 +53,9 @@ export function healthPayload() {
     ok: true,
     olostep: Boolean(process.env.OLOSTEP_API_KEY?.trim()),
     apify: Boolean(process.env.APIFY_TOKEN?.trim()),
+    /** Grok/xAI key present → LLM enrichment after scrape (else keyword heuristic). */
+    xai: hasXaiKey(),
+    xaiModel: hasXaiKey() ? xaiConfig().model : null,
     /** True only when USE_FIXTURE is explicitly true|1 (never from unset/false). */
     useFixture: isExplicitUseFixture(false),
     mazedEmbed: Boolean(process.env.MAZED_EMBED_URL?.trim()),

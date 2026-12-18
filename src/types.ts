@@ -25,6 +25,38 @@ export const PersonSignalSchema = z.object({
   value: z.string(),
   confidence: SignalConfidenceSchema,
   rationale: z.string().optional(),
+  /** Verbatim public quotes backing the signal (checked against scraped text). */
+  evidence: z
+    .array(z.object({ url: z.string(), quote: z.string() }))
+    .optional(),
+});
+
+/** Annual gross income bands (EUR). Estimates only — never a verified figure. */
+export const INCOME_BANDS = [
+  "unknown",
+  "under €30k",
+  "€30–50k",
+  "€50–80k",
+  "€80–120k",
+  "over €120k",
+] as const;
+
+export const IncomeBandSchema = z.object({
+  band: z.enum(INCOME_BANDS),
+  /** Capped at low: income is always an inference from role/seniority. */
+  confidence: z.enum(["unknown", "low"]),
+  basis: z.string(),
+});
+
+export const EnrichmentSchema = z.object({
+  provider: z.enum(["xai", "heuristic", "fixture"]),
+  model: z.string().optional(),
+  /** How sure we are that the scraped sources describe this lead (not a namesake). */
+  identityMatch: z.enum(["strong", "likely", "weak", "none"]),
+  identityNote: z.string().optional(),
+  incomeBand: IncomeBandSchema,
+  sourcesConsidered: z.number().int().nonnegative(),
+  generatedAt: z.string(),
 });
 
 export const ConsentRecordSchema = z.object({
@@ -51,7 +83,7 @@ export const ProspectBriefSchema = z.object({
   /** ICP used when generating the brief (demo default: sales-call businesses). */
   icp: z.string().optional(),
   researchProvider: z
-    .enum(["olostep", "apify", "fixture", "manual"])
+    .enum(["olostep", "apify", "github", "fixture", "manual"])
     .optional(),
   /** Call language for disclosure / agent greeting preference. */
   language: z.enum(["de", "en"]).optional(),
@@ -65,9 +97,13 @@ export const ProspectBriefSchema = z.object({
   consent: ConsentRecordSchema.optional(),
   /** Inferred person signals (always confidence-labeled). */
   personSignals: z.array(PersonSignalSchema).optional(),
+  /** Post-scrape enrichment metadata (LLM or heuristic) incl. income band. */
+  enrichment: EnrichmentSchema.optional(),
 });
 
 export type Source = z.infer<typeof SourceSchema>;
+export type IncomeBand = z.infer<typeof IncomeBandSchema>;
+export type Enrichment = z.infer<typeof EnrichmentSchema>;
 export type ProspectBrief = z.infer<typeof ProspectBriefSchema>;
 export type PersonSignal = z.infer<typeof PersonSignalSchema>;
 export type SignalConfidence = z.infer<typeof SignalConfidenceSchema>;
@@ -82,7 +118,7 @@ export type ResearchFocusKey = PersonSignal["key"];
 
 export type ResearchResult = {
   brief: ProspectBrief;
-  provider: "olostep" | "apify" | "fixture";
+  provider: "olostep" | "apify" | "github" | "fixture";
   warnings: string[];
   rawPreview?: string;
 };
