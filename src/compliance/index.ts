@@ -3,6 +3,8 @@
  * AI disclosure for Mazed call. Operational checklist, not legal advice.
  */
 
+import { BlockList, isIP } from "node:net";
+
 const PERSONAL_EMAIL_HINT =
   /^(?!info|office|kontakt|contact|hello|sales|support|team|service|office|buchhaltung|rechnung|jobs|hr|presse|media|admin)[a-z0-9._%+-]+@/i;
 
@@ -73,6 +75,37 @@ export function sanitizeContactHints(input: {
   return { emails, phones, text, notes };
 }
 
+const BLOCKED_HOSTS = new BlockList();
+BLOCKED_HOSTS.addSubnet("0.0.0.0", 8, "ipv4");
+BLOCKED_HOSTS.addSubnet("10.0.0.0", 8, "ipv4");
+BLOCKED_HOSTS.addSubnet("127.0.0.0", 8, "ipv4");
+BLOCKED_HOSTS.addSubnet("169.254.0.0", 16, "ipv4");
+BLOCKED_HOSTS.addSubnet("172.16.0.0", 12, "ipv4");
+BLOCKED_HOSTS.addSubnet("192.168.0.0", 16, "ipv4");
+BLOCKED_HOSTS.addAddress("::", "ipv6");
+BLOCKED_HOSTS.addAddress("::1", "ipv6");
+BLOCKED_HOSTS.addSubnet("fc00::", 7, "ipv6");
+BLOCKED_HOSTS.addSubnet("fe80::", 10, "ipv6");
+
+function isLocalOrPrivateHost(hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase().replace(/\.$/, "");
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local")
+  ) {
+    return true;
+  }
+  const version = isIP(host);
+  if (version === 4) return BLOCKED_HOSTS.check(host, "ipv4");
+  if (version === 6) {
+    const mapped = host.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+    if (mapped && isIP(mapped[1]) === 4) return BLOCKED_HOSTS.check(mapped[1], "ipv4");
+    return BLOCKED_HOSTS.check(host, "ipv6");
+  }
+  return false;
+}
+
 export function assertPublicHttpUrl(raw: string): URL {
   let url: URL;
   try {
@@ -83,12 +116,8 @@ export function assertPublicHttpUrl(raw: string): URL {
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new Error("Only public http(s) URLs are allowed");
   }
-  if (
-    url.hostname === "localhost" ||
-    url.hostname.endsWith(".local") ||
-    url.hostname === "127.0.0.1"
-  ) {
-    // Allow fixture/demo localhost only when explicitly researching fixture path
+  if (isLocalOrPrivateHost(url.hostname)) {
+    throw new Error("Private or local URLs are not allowed");
   }
   return url;
 }

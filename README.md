@@ -26,7 +26,7 @@ USE_FIXTURE=true npm run dev
 Express one-page demo (same APIs, legacy static UI):
 
 ```bash
-npm run start:express  # http://0.0.0.0:3847
+npm run start:express  # http://127.0.0.1:3847
 ```
 
 CLI:
@@ -68,7 +68,7 @@ npm run qa
 | `OFFER` / `ICP` | Defaults: BetterSales self-sell + sales-call businesses | Optional |
 | `USE_FIXTURE` | Force offline `fixtures/sample-brief.json` | Offline demos |
 | `BRIEF_STORE_DIR` | Override file-store directory | Optional |
-| `PORT` / `HOST` | Express bind only (default `3847` / `0.0.0.0`) | Express fallback |
+| `PORT` / `HOST` | Express bind only (default `3847` / `127.0.0.1`) | Express fallback |
 
 See `.env.example`. Never commit secrets. On Vercel, set these under Project → Settings → Environment Variables.
 

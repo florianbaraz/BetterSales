@@ -63,9 +63,7 @@ export function buildProspectBrief(input: {
   const contact = sanitizeContactHints({
     emails: facts.publicContacts?.genericEmails,
     phones: facts.publicContacts?.phones,
-    text: [facts.summary, facts.impressumHints, facts.markdownSnippet]
-      .filter(Boolean)
-      .join("\n"),
+    text: [facts.impressumHints, facts.markdownSnippet].filter(Boolean).join("\n"),
   });
 
   const companyName =
@@ -82,10 +80,11 @@ export function buildProspectBrief(input: {
           "Zeitaufwand für manuelle Prospect-Recherche",
         ];
 
-  const summary =
+  const summarySource =
     facts.summary?.trim() ||
     facts.tagline?.trim() ||
     `${companyName}: öffentliche Website-Fakten für Sales-Brief. ICP: ${offerParams.icp}`;
+  const summaryClean = sanitizeContactHints({ text: summarySource });
 
   // Demo sells BetterSales itself; personalize with prospect company + ICP.
   const suggestedOffer = `${offerParams.offer} — angepasst an ${companyName} (${offerParams.icp})`;
@@ -94,7 +93,7 @@ export function buildProspectBrief(input: {
     companyName,
     domain: domainFromUrl(startUrl),
     sources,
-    summary: contact.text.slice(0, 1200) || summary,
+    summary: summaryClean.text.slice(0, 1200),
     productsOrServices: products.length
       ? products
       : ["Siehe öffentliche Website (Details unklar)"],
@@ -103,6 +102,7 @@ export function buildProspectBrief(input: {
     suggestedOffer,
     complianceNotes: [
       ...defaultComplianceNotes(),
+      ...summaryClean.notes,
       ...contact.notes,
       ...(input.extraComplianceNotes ?? []),
     ],
