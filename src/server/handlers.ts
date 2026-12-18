@@ -182,6 +182,7 @@ export type ResearchBody = {
   leadName?: string;
   leadEmail?: string;
   consentGranted?: boolean;
+  productSold?: string;
   offer?: string;
   icp?: string;
   forceFixture?: boolean;
@@ -260,6 +261,7 @@ export async function runResearch(
       leadName: leadName || undefined,
       leadEmail: leadEmail || undefined,
       consentGranted: Boolean(body.consentGranted),
+      productSold: body.productSold,
       offer: body.offer,
       icp: body.icp,
       forceFixture: body.forceFixture === true,
@@ -275,6 +277,7 @@ export async function runResearch(
       companyNameOverride: body.companyNameOverride?.trim() || undefined,
       language,
       sellerNotes: body.sellerNotes?.trim() || undefined,
+      productSold: body.productSold?.trim() || undefined,
       offer: body.offer?.trim() || undefined,
       icp: body.icp?.trim() || undefined,
       publicOnlyAcknowledged: true,
@@ -341,6 +344,7 @@ export async function handleManualBrief(body: {
           companyNameOverride: body.intake.companyNameOverride,
           language: body.intake.language === "en" ? "en" : "de",
           sellerNotes: body.intake.sellerNotes,
+          productSold: body.intake.productSold,
           offer: body.intake.offer,
           icp: body.intake.icp,
           publicOnlyAcknowledged: Boolean(body.intake.publicOnlyAcknowledged),

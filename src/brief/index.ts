@@ -249,6 +249,9 @@ export function briefToMazedMarkdown(brief: ProspectBrief): string {
       : null,
     brief.researchMode ? `**Mode:** ${brief.researchMode}` : null,
     "",
+    brief.productSold ? "## What is being sold (intake — not scraped)" : null,
+    brief.productSold ? brief.productSold : null,
+    brief.productSold ? "" : null,
     brief.consent
       ? "## Consent (EU/AT)"
       : null,
@@ -279,7 +282,9 @@ export function briefToMazedMarkdown(brief: ProspectBrief): string {
     "## Talking points (max 3)",
     ...brief.talkingPoints.map((p, i) => `${i + 1}. ${p}`),
     "",
-    "## Suggested offer (BetterSales self-sell, personalized)",
+    brief.productSold
+      ? "## Suggested offer (personalized)"
+      : "## Suggested offer (BetterSales self-sell, personalized)",
     brief.suggestedOffer,
     "",
     brief.sellerNotes
@@ -296,7 +301,9 @@ export function briefToMazedMarkdown(brief: ProspectBrief): string {
     ...brief.complianceNotes.map((n) => `- ${n}`),
     "",
     "---",
-    isPerson
+    brief.productSold
+      ? `Instructions for Mazed agent: Sell "${brief.productSold}" to this ${isPerson ? "consented lead" : "prospect"} — that is the product for this call. Personalize with facts from this brief only; treat any personSignals as low-confidence hypotheses. Listen mid-call for budget/constraint language and never pitch something they said they cannot afford. Never invent income, registry numbers, pricing, or personal data beyond this brief. Start with AI disclosure (${brief.language === "en" ? "EN" : "DE"}). Video session. No cold-dial of scraped numbers; mobiles redacted.`
+      : isPerson
       ? `Instructions for Mazed agent: Adaptive sales with BetterSales self-sell OR offer fit for this consented lead. Use personSignals only as low-confidence hypotheses. Listen mid-call for budget/constraint language — if they cannot afford a vacation (or similar), do NOT pitch expensive vacations. Never invent income, registry numbers, or personal data beyond this brief. Start with AI disclosure (${brief.language === "en" ? "EN" : "DE"}). Video session. No cold-dial of scraped numbers; mobiles redacted.`
       : `Instructions for Mazed agent: Sell BetterSales itself to this prospect (sales-call businesses). Personalize with facts from this brief only. If unknown, say you don't know. Never invent registry numbers, pricing, or personal emails. Start with AI disclosure (${brief.language === "en" ? "EN" : "DE"}). Video session. No cold-dial of scraped numbers.`,
   ];

@@ -39,6 +39,7 @@ type Brief = {
   icp?: string;
   language?: "de" | "en";
   sellerNotes?: string;
+  productSold?: string;
   researchProvider?: string;
   researchMode?: "company" | "person";
   leadName?: string;
@@ -83,6 +84,7 @@ type FeedItem = {
 
 const DEMO_LEAD_NAME = "Florian Baraz";
 const DEMO_LEAD_EMAIL = "florian@tulimoa.com";
+const DEMO_PRODUCT_SOLD = "Automated sales agent (BetterSales)";
 
 const FOCUS_OPTIONS: Array<{ key: string; label: string }> = [
   { key: "income_level", label: "Income level (low-confidence only)" },
@@ -243,6 +245,7 @@ export function IntakeApp() {
   const [companyName, setCompanyName] = useState("");
   const [language, setLanguage] = useState<"de" | "en">("de");
   const [sellerNotes, setSellerNotes] = useState("");
+  const [productSold, setProductSold] = useState("");
   const [offer, setOffer] = useState("");
   const [icp, setIcp] = useState("");
   const [publicOnly, setPublicOnly] = useState(false);
@@ -333,6 +336,7 @@ export function IntakeApp() {
     setMode("person");
     setLeadName(DEMO_LEAD_NAME);
     setLeadEmail(DEMO_LEAD_EMAIL);
+    setProductSold((prev) => prev || DEMO_PRODUCT_SOLD);
     setForceFixture(false);
     setStatus("Demo lead filled — review consent before research");
   }
@@ -362,6 +366,7 @@ export function IntakeApp() {
       companyNameOverride: companyName.trim() || undefined,
       language,
       sellerNotes: sellerNotes.trim() || undefined,
+      productSold: productSold.trim() || undefined,
       offer: offer.trim() || undefined,
       icp: icp.trim() || undefined,
       forceFixture,
@@ -724,6 +729,19 @@ export function IntakeApp() {
 
             <fieldset className="form-section">
               <legend>Offer</legend>
+              <label className="field">
+                <span>What is being sold</span>
+                <input
+                  type="text"
+                  value={productSold}
+                  onChange={(e) => setProductSold(e.target.value)}
+                  placeholder="e.g. Automated sales agent (demo) · Washing machine"
+                />
+              </label>
+              <p className="section-lede">
+                Passed to the Mazed Sales agent as the product for this call. If
+                Offer is empty, this also becomes the offer.
+              </p>
               <div className="row">
                 <label className="field">
                   <span>Offer (default: BetterSales self-sell)</span>
@@ -910,6 +928,12 @@ export function IntakeApp() {
                       Granted {brief.consent.granted ? "yes" : "no"} ·{" "}
                       {brief.consent.recordedAt} · {brief.consent.purpose}
                     </p>
+                  </>
+                ) : null}
+                {brief.productSold ? (
+                  <>
+                    <h3>What is being sold</h3>
+                    <p>{brief.productSold}</p>
                   </>
                 ) : null}
                 <h3>Summary</h3>

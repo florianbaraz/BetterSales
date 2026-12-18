@@ -19,6 +19,7 @@ export type IntakeMeta = {
   companyNameOverride?: string;
   language: "de" | "en";
   sellerNotes?: string;
+  productSold?: string;
   offer?: string;
   icp?: string;
   publicOnlyAcknowledged: boolean;

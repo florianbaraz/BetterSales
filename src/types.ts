@@ -55,6 +55,8 @@ export const ProspectBriefSchema = z.object({
     .optional(),
   /** Call language for disclosure / agent greeting preference. */
   language: z.enum(["de", "en"]).optional(),
+  /** What the Mazed Sales agent sells in this call (intake-supplied, not scraped). */
+  productSold: z.string().optional(),
   /** Seller-supplied notes (not scraped) — marked in Mazed markdown. */
   sellerNotes: z.string().optional(),
   /** company = URL research; person = lead name/email research. */
