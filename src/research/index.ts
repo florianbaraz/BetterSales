@@ -406,6 +406,7 @@ export async function researchLead(input: {
   researchFocus?: ResearchFocusKey[];
   onProgress?: ResearchProgressSink;
 }): Promise<ResearchResult> {
+  const requestStartedAt = Date.now();
   const leadName = input.leadName.trim();
   const leadEmail = input.leadEmail.trim().toLowerCase();
   const onProgress = input.onProgress;
@@ -552,6 +553,7 @@ export async function researchLead(input: {
     offer: offerParams.offer,
     docs: scraped.docs,
     onProgress,
+    deadlineAt: requestStartedAt + 57_000,
   });
 
   const brief = buildPersonBrief({
