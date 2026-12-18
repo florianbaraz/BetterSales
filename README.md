@@ -1,5 +1,7 @@
 # BetterSales
 
+**BetterSales** is a project for the **Grok Build Hackathon Vienna** (18 Dec 2026, Vienna).
+
 Public company URL → research (**Olostep** first, **Apify** fallback) → `ProspectBrief` → **Mazed** voice/video sales call.
 
 Offer and ICP are **parameterized** (env or per-request) — not a hardcoded product pitch. Demo prefers Voice+Video; Voice if only one works.
@@ -9,7 +11,6 @@ EU/AT defaults: public HTTP sources only, AI disclosure on call, no cold-dial fr
 ## Quick start
 
 ```bash
-cd /path/to/this/repo
 cp .env.example .env   # fill keys when available
 npm install
 npm run start          # http://0.0.0.0:3847
@@ -85,3 +86,7 @@ Mazed has **no verified public REST** for KB push (docs empty as of demo day). B
 - Show sources on UI; ephemeral brief in `data/last-brief.json`.
 - AI disclosure first; no cold outbound to scraped phones (§ 174 TKG 2021).
 - Judges/teammates only via embed.
+
+## License
+
+MIT — see `LICENSE`.

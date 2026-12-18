@@ -1,7 +1,8 @@
 {
-  "name": "vienna-hackathon-sales-agent",
+  "name": "bettersales",
   "version": "0.1.0",
   "private": true,
+  "description": "BetterSales — Grok Build Hackathon Vienna (18 Dec 2026): public-site research → ProspectBrief → Mazed voice/video sales call",
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
