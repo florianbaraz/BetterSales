@@ -106,7 +106,9 @@ function requireMarkdownContract(brief: ProspectBrief, markdown: string): void {
   );
   if (brief.icp) assert.ok(markdown.includes(brief.icp));
   assert.equal(brief.talkingPoints.length <= 3, true);
-  assert.ok(brief.talkingPoints.length >= 1);
+  if (brief.talkingPoints.length === 0) {
+    assert.match(markdown, /\(none — do not invent\)/);
+  }
   for (const source of brief.sources) {
     assert.equal(assertPublicHttpUrl(source.url).protocol.startsWith("http"), true);
     assert.ok(markdown.includes(source.url), `markdown missing source ${source.url}`);
@@ -131,6 +133,8 @@ const checks: Check[] = [
       assert.ok(brief.sources.length >= 1);
       assert.ok(brief.complianceNotes.some((n) => /disclosure/i.test(n)));
       assert.ok(brief.complianceNotes.some((n) => /public http/i.test(n)));
+      assert.deepEqual(brief.likelyPainPoints, []);
+      assert.deepEqual(brief.talkingPoints, []);
     },
   },
   {
@@ -150,7 +154,7 @@ const checks: Check[] = [
       );
       const tooMany = {
         ...brief,
-        talkingPoints: [...brief.talkingPoints, "Vierter Punkt, der nicht erlaubt ist"],
+        talkingPoints: ["Eins", "Zwei", "Drei", "Vier"],
       };
       assert.equal(tooMany.talkingPoints.length, 4);
       assert.throws(() => ProspectBriefSchema.parse(tooMany));
