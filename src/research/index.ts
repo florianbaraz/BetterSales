@@ -15,6 +15,7 @@ import { ProspectBriefSchema } from "../types.js";
 import { crawlWithApify, hasApifyToken } from "./apify.js";
 import { hasOlostepKey, scrapeWithOlostep } from "./olostep.js";
 import {
+  buildPublicLeadUrls,
   inferPersonSignals,
   researchPersonPages,
 } from "./person.js";
@@ -78,6 +79,20 @@ export async function loadFixtureBrief(
   };
 }
 
+/** Domain from lead email — never invent a demo host. */
+function domainFromLeadEmail(leadEmail: string): string {
+  const m = leadEmail
+    .trim()
+    .toLowerCase()
+    .match(/@([a-z0-9.-]+\.[a-z]{2,})$/i);
+  return m?.[1] ?? "person-lead";
+}
+
+/**
+ * Offline person fixture must follow the typed lead. The sample JSON is a
+ * Florian / tulimoa.com template — do not keep that domain, company, or
+ * sources when researching anyone else.
+ */
 export async function loadPersonFixtureBrief(input: {
   leadName: string;
   leadEmail: string;
@@ -91,7 +106,14 @@ export async function loadPersonFixtureBrief(input: {
   ) as ProspectBrief;
   const params = input.offerParams ?? getOfferParams();
   const focus = input.focus ?? [];
-  const signals = (raw.personSignals ?? []).filter(
+  const leadName = input.leadName.trim();
+  const leadEmail = input.leadEmail.trim().toLowerCase();
+  const domain = domainFromLeadEmail(leadEmail);
+  const now = new Date().toISOString();
+  const isDemoTemplateLead =
+    domain === "tulimoa.com" && /^florian\s+baraz$/i.test(leadName);
+
+  let signals = (raw.personSignals ?? []).filter(
     (s) => !focus.length || focus.includes(s.key),
   );
   // Ensure income stays unknown/low
@@ -100,19 +122,67 @@ export async function loadPersonFixtureBrief(input: {
       s.confidence = "low";
     }
   }
+  if (!isDemoTemplateLead) {
+    // Drop Florian-specific hypotheses; keep unknown placeholders only.
+    signals = signals.map((s) => {
+      if (s.key === "income_level") {
+        return {
+          ...s,
+          value: "unknown — never invent income; no high-confidence claim",
+          confidence: "unknown" as const,
+          rationale:
+            "EU/AT: income inferences must stay low-confidence or unknown",
+        };
+      }
+      return {
+        ...s,
+        value: "unknown — no explicit public statement found",
+        confidence: "unknown" as const,
+        rationale: "Offline fixture for typed lead — not live scrape evidence",
+      };
+    });
+  }
+
   const brief = ProspectBriefSchema.parse({
     ...raw,
-    companyName: raw.companyName || input.leadName,
-    leadName: input.leadName,
-    leadEmail: input.leadEmail,
+    companyName: leadName,
+    domain,
+    sources: isDemoTemplateLead
+      ? raw.sources
+      : [{ url: `https://${domain}/`, fetchedAt: now }],
+    summary: isDemoTemplateLead
+      ? raw.summary
+      : `Offline person/lead fixture for ${leadName} (${leadEmail}). Public-web signals only; income deliberately unknown. Replace with live Olostep/Apify research when keys are available.`,
+    productsOrServices: isDemoTemplateLead
+      ? raw.productsOrServices
+      : ["Person/lead public web signals (offline fixture)"],
+    talkingPoints: isDemoTemplateLead
+      ? raw.talkingPoints
+      : [
+          `Consented lead: public pages → person signals → Mazed video for ${leadName}`,
+          "Listen for budget language — never pitch expensive vacation if they cannot afford it",
+          "BetterSales value: research → ProspectBrief → adaptive sales call",
+        ],
+    leadName,
+    leadEmail,
     consent: input.consent,
     personSignals: signals.length ? signals : raw.personSignals,
-    suggestedOffer: `${params.offer} — person/lead demo for ${input.leadName}`,
+    suggestedOffer: `${params.offer} — person/lead demo for ${leadName}`,
     icp: params.icp,
     researchProvider: "fixture",
     researchMode: "person",
   });
   return brief;
+}
+
+/** USE_FIXTURE only when explicitly true|1 — never from unset/false/"0". */
+export function isExplicitUseFixture(
+  forceFixture?: boolean,
+  envValue: string | undefined = process.env.USE_FIXTURE,
+): boolean {
+  if (forceFixture === true) return true;
+  const v = (envValue ?? "").trim().toLowerCase();
+  return v === "true" || v === "1";
 }
 
 function applyIntakeOverrides(
@@ -156,13 +226,11 @@ export async function researchCompany(input: {
   companyNameOverride?: string;
   language?: "de" | "en";
   sellerNotes?: string;
+  onProgress?: ResearchProgressSink;
 }): Promise<ResearchResult> {
   const offerParams = getOfferParams({ offer: input.offer, icp: input.icp });
   const warnings: string[] = [];
-  const forceFixture =
-    input.forceFixture ||
-    process.env.USE_FIXTURE === "true" ||
-    process.env.USE_FIXTURE === "1";
+  const onProgress = input.onProgress;
 
   const finish = (result: ResearchResult): ResearchResult => ({
     ...result,
@@ -175,7 +243,12 @@ export async function researchCompany(input: {
     }),
   });
 
-  if (forceFixture) {
+  if (isExplicitUseFixture(input.forceFixture)) {
+    emitProgress(onProgress, {
+      type: "status",
+      step: "fixture",
+      message: "Using offline company fixture (no live scrape)",
+    });
     const brief = await loadFixtureBrief(offerParams);
     return finish({
       brief,
@@ -189,10 +262,23 @@ export async function researchCompany(input: {
 
   if (hasOlostepKey()) {
     try {
+      emitProgress(onProgress, {
+        type: "url",
+        step: "fetch_start",
+        url: startUrl,
+        provider: "olostep",
+      });
       const result = await scrapeWithOlostep(
         startUrl,
         process.env.OLOSTEP_API_KEY!,
+        onProgress,
       );
+      emitProgress(onProgress, {
+        type: "url",
+        step: "fetch_ok",
+        url: startUrl,
+        provider: "olostep",
+      });
       const brief = buildProspectBrief({
         startUrl,
         sources: result.sources,
@@ -210,14 +296,35 @@ export async function researchCompany(input: {
       warnings.push(
         `Olostep failed: ${err instanceof Error ? err.message : String(err)}`,
       );
+      emitProgress(onProgress, {
+        type: "url",
+        step: "fetch_fail",
+        url: startUrl,
+        provider: "olostep",
+        reason: err instanceof Error ? err.message : String(err),
+      });
     }
   } else {
     warnings.push("OLOSTEP_API_KEY missing — skipping Olostep");
+    emitProgress(onProgress, {
+      type: "warning",
+      message: "OLOSTEP_API_KEY missing — skipping Olostep",
+    });
   }
 
   if (hasApifyToken()) {
     try {
-      const result = await crawlWithApify(startUrl, process.env.APIFY_TOKEN!);
+      emitProgress(onProgress, {
+        type: "url",
+        step: "fetch_start",
+        url: startUrl,
+        provider: "apify",
+      });
+      const result = await crawlWithApify(
+        startUrl,
+        process.env.APIFY_TOKEN!,
+        onProgress,
+      );
       const brief = buildProspectBrief({
         startUrl,
         sources: result.sources,
@@ -236,12 +343,28 @@ export async function researchCompany(input: {
       warnings.push(
         `Apify failed: ${err instanceof Error ? err.message : String(err)}`,
       );
+      emitProgress(onProgress, {
+        type: "url",
+        step: "fetch_fail",
+        url: startUrl,
+        provider: "apify",
+        reason: err instanceof Error ? err.message : String(err),
+      });
     }
   } else {
     warnings.push("APIFY_TOKEN missing — skipping Apify");
+    emitProgress(onProgress, {
+      type: "warning",
+      message: "APIFY_TOKEN missing — skipping Apify",
+    });
   }
 
   warnings.push("Falling back to offline fixture brief");
+  emitProgress(onProgress, {
+    type: "status",
+    step: "fixture_fallback",
+    message: "Falling back to offline company fixture brief",
+  });
   const brief = await loadFixtureBrief(offerParams);
   // Keep the user's URL as an extra source note for demo honesty
   brief.sources = [
@@ -296,11 +419,6 @@ export async function researchLead(input: {
     leadEmail,
   };
 
-  const forceFixture =
-    input.forceFixture ||
-    process.env.USE_FIXTURE === "true" ||
-    process.env.USE_FIXTURE === "1";
-
   const finish = (result: ResearchResult): ResearchResult => {
     const brief = applyIntakeOverrides(result.brief, {
       language: input.language,
@@ -320,11 +438,29 @@ export async function researchLead(input: {
     return { ...result, brief };
   };
 
-  if (forceFixture) {
+  if (isExplicitUseFixture(input.forceFixture)) {
     emitProgress(onProgress, {
       type: "status",
       step: "fixture",
-      message: "Using offline person fixture (no live scrape)",
+      message: `Using offline person fixture for ${leadName} <${leadEmail}> (no live scrape)`,
+    });
+    emitProgress(onProgress, {
+      type: "policy",
+      message:
+        "Public web preferred over LinkedIn. Fixture simulates email-domain fetch for the typed lead.",
+    });
+    const planned = buildPublicLeadUrls({
+      leadName,
+      leadEmail,
+      focus,
+      companyUrl: input.url,
+      onProgress,
+    });
+    emitProgress(onProgress, {
+      type: "extract",
+      step: "url_plan",
+      message: `${planned.length} public candidate URL(s) for typed lead`,
+      fields: { urls: planned.join(" | ") || "(none)" },
     });
     const brief = await loadPersonFixtureBrief({
       leadName,
@@ -333,16 +469,14 @@ export async function researchLead(input: {
       focus,
       offerParams,
     });
-    // Still emit planned public URLs so the feed shows the intended path
-    emitProgress(onProgress, {
-      type: "policy",
-      message:
-        "Public web preferred over LinkedIn. Fixture simulates email-domain fetch.",
-    });
+    const fixtureUrl =
+      brief.sources[0]?.url ||
+      planned[0] ||
+      `https://${domainFromLeadEmail(leadEmail)}/`;
     emitProgress(onProgress, {
       type: "url",
       step: "fetch_ok",
-      url: brief.sources[0]?.url || `https://${leadEmail.split("@")[1]}/`,
+      url: fixtureUrl,
       provider: "fixture",
     });
     for (const s of brief.personSignals ?? []) {
@@ -471,13 +605,6 @@ export async function researchIntake(input: {
     step: "company",
     message: `Company research for ${input.url}`,
   });
-  if (input.url) {
-    emitProgress(onProgress, {
-      type: "url",
-      step: "fetch_start",
-      url: input.url,
-    });
-  }
   const result = await researchCompany({
     url: input.url || "",
     offer: input.offer,
@@ -486,15 +613,8 @@ export async function researchIntake(input: {
     companyNameOverride: input.companyNameOverride,
     language: input.language,
     sellerNotes: input.sellerNotes,
+    onProgress,
   });
-  if (input.url) {
-    emitProgress(onProgress, {
-      type: "url",
-      step: "fetch_ok",
-      url: result.brief.sources[0]?.url || input.url,
-      provider: result.provider,
-    });
-  }
   emitBriefFields(onProgress, result.brief);
   emitProgress(onProgress, {
     type: "status",

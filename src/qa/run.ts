@@ -25,6 +25,7 @@ import {
 } from "../compliance/index.js";
 import { isMazedMcpConfigured } from "../mazed/mcp.js";
 import {
+  isExplicitUseFixture,
   loadFixtureBrief,
   loadPersonFixtureBrief,
   researchCompany,
@@ -472,6 +473,123 @@ const checks: Check[] = [
       assert.ok(events.includes("status"));
       assert.ok(events.includes("signal") || events.includes("brief_field"));
       requireMarkdownContract(result.brief, briefToMazedMarkdown(result.brief));
+    },
+  },
+  {
+    name: "USE_FIXTURE only when explicitly true|1",
+    async run() {
+      assert.equal(isExplicitUseFixture(false, undefined), false);
+      assert.equal(isExplicitUseFixture(false, ""), false);
+      assert.equal(isExplicitUseFixture(false, "false"), false);
+      assert.equal(isExplicitUseFixture(false, "0"), false);
+      assert.equal(isExplicitUseFixture(false, "no"), false);
+      assert.equal(isExplicitUseFixture(undefined, "true"), true);
+      assert.equal(isExplicitUseFixture(undefined, "1"), true);
+      assert.equal(isExplicitUseFixture(undefined, "TRUE"), true);
+      assert.equal(isExplicitUseFixture(true, "false"), true);
+    },
+  },
+  {
+    name: "typed lead fixture never returns tulimoa/Florian sample",
+    async run() {
+      const brief = await loadPersonFixtureBrief({
+        leadName: "Ada Lovelace",
+        leadEmail: "ada@example.com",
+        consent: {
+          granted: true,
+          recordedAt: "2026-12-18T15:00:00.000Z",
+          purpose: "Demo research + Mazed video call; public sources only (EU/AT)",
+          leadName: "Ada Lovelace",
+          leadEmail: "ada@example.com",
+        },
+      });
+      assert.equal(brief.leadName, "Ada Lovelace");
+      assert.equal(brief.leadEmail, "ada@example.com");
+      assert.equal(brief.companyName, "Ada Lovelace");
+      assert.equal(brief.domain, "example.com");
+      assert.equal(brief.sources.some((s) => /tulimoa/i.test(s.url)), false);
+      assert.ok(brief.sources.some((s) => /example\.com/i.test(s.url)));
+      assert.equal(/florian|tulimoa/i.test(brief.summary), false);
+      assert.match(brief.summary, /Ada Lovelace/);
+
+      const events: Array<{
+        type: string;
+        step?: string;
+        url?: string;
+        message?: string;
+        fieldsUrls?: string;
+      }> = [];
+      const result = await researchLead({
+        leadName: "Ada Lovelace",
+        leadEmail: "ada@example.com",
+        consentGranted: true,
+        forceFixture: true,
+        onProgress: (e) =>
+          events.push({
+            type: e.type,
+            step: "step" in e ? String(e.step ?? "") : undefined,
+            url: "url" in e ? String(e.url ?? "") : undefined,
+            message: "message" in e ? String(e.message ?? "") : undefined,
+            fieldsUrls:
+              e.type === "extract" && e.fields && "urls" in e.fields
+                ? String(e.fields.urls ?? "")
+                : undefined,
+          }),
+      });
+      assert.equal(result.provider, "fixture");
+      assert.equal(result.brief.domain, "example.com");
+      assert.equal(result.brief.companyName, "Ada Lovelace");
+      assert.equal(
+        result.brief.sources.some((s) => /tulimoa/i.test(s.url)),
+        false,
+      );
+      assert.ok(
+        events.some(
+          (e) =>
+            e.type === "url" &&
+            e.step === "fetch_ok" &&
+            /example\.com/i.test(e.url || ""),
+        ),
+      );
+      assert.ok(
+        events.some(
+          (e) =>
+            e.type === "status" &&
+            /Ada Lovelace/i.test(e.message || "") &&
+            /ada@example\.com/i.test(e.message || ""),
+        ),
+      );
+      assert.ok(
+        events.some(
+          (e) =>
+            e.type === "extract" &&
+            e.step === "url_plan" &&
+            /example\.com/i.test(e.fieldsUrls || ""),
+        ),
+        "fixture SSE must show planned URLs for the typed lead",
+      );
+      requireMarkdownContract(result.brief, briefToMazedMarkdown(result.brief));
+    },
+  },
+  {
+    name: "live-path scrape miss falls back without tulimoa for typed lead",
+    async run() {
+      // Keys cleared + network fenced by QA harness → scrape fails → fixture path
+      const result = await researchLead({
+        leadName: "Grace Hopper",
+        leadEmail: "grace@navy.example",
+        consentGranted: true,
+        forceFixture: false,
+      });
+      assert.equal(result.provider, "fixture");
+      assert.equal(result.brief.leadName, "Grace Hopper");
+      assert.equal(result.brief.domain, "navy.example");
+      assert.equal(result.brief.companyName, "Grace Hopper");
+      assert.equal(
+        result.brief.sources.some((s) => /tulimoa/i.test(s.url)),
+        false,
+      );
+      assert.ok(result.warnings.some((w) => /offline person fixture/i.test(w)));
     },
   },
   {
