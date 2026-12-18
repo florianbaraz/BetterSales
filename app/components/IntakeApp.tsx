@@ -280,10 +280,12 @@ export function IntakeApp() {
     );
   }
 
+  /** Prefill only — never sets forceFixture or starts research. */
   function useDemoLead() {
     setMode("person");
     setLeadName(DEMO_LEAD_NAME);
     setLeadEmail(DEMO_LEAD_EMAIL);
+    setForceFixture(false);
     setStatus("Demo lead filled — review consent before research");
   }
 
