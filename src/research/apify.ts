@@ -24,6 +24,7 @@ export type ApifyCrawlResult = {
   facts: RawCompanyFacts;
   sources: Source[];
   markdownPreview: string;
+  pages: Array<{ url: string; text: string }>;
 };
 
 async function sleep(ms: number) {
@@ -86,7 +87,9 @@ export async function crawlWithApify(
   url: string,
   token: string,
   onProgress?: ResearchProgressSink,
+  opts?: { maxWaitMs?: number },
 ): Promise<ApifyCrawlResult> {
+  const pollDeadline = Date.now() + (opts?.maxWaitMs ?? 120_000);
   // Start without waitForFinish so we can stream poll status into the SSE feed
   // (a blocking waitForFinish=120 left the UI silent for up to ~2 minutes).
   emitProgress(onProgress, {
@@ -143,6 +146,7 @@ export async function crawlWithApify(
   for (
     let i = 0;
     i < 40 &&
+    Date.now() + 3000 < pollDeadline &&
     !["SUCCEEDED", "FAILED", "ABORTED", "TIMED-OUT"].includes(status);
     i++
   ) {
@@ -222,8 +226,12 @@ export async function crawlWithApify(
     .map((i) => i.markdown || i.text || "")
     .join("\n")
     .slice(0, 1500);
+  const pages = items
+    .filter((i) => i.url && (i.markdown || i.text))
+    .slice(0, 5)
+    .map((i) => ({ url: i.url!, text: (i.markdown || i.text || "").slice(0, 8000) }));
 
-  return { facts, sources, markdownPreview };
+  return { facts, sources, markdownPreview, pages };
 }
 
 export function hasApifyToken(): boolean {

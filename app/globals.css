@@ -515,6 +515,11 @@ summary {
   border-left-color: #5a6756;
 }
 
+.feed-item.tone-enrich {
+  border-left-color: #7a4bb3;
+  background: rgba(122, 75, 179, 0.08);
+}
+
 .feed-item.tone-query {
   border-left-color: #2f6b4f;
   background: rgba(47, 107, 79, 0.08);
@@ -583,4 +588,71 @@ summary {
     opacity: 1;
     transform: translateX(0);
   }
+}
+
+.enrichment-box {
+  margin: 0.75rem 0;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: rgba(122, 75, 179, 0.05);
+}
+
+.income-band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.6rem;
+}
+
+.income-band strong {
+  font-size: 1.15rem;
+}
+
+.income-label {
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.signal-list {
+  display: grid;
+  gap: 0.5rem;
+  padding-left: 1.1rem;
+}
+
+.signal-list li.muted {
+  color: var(--muted);
+}
+
+.conf {
+  display: inline-block;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  border: 1px solid var(--line);
+}
+
+.conf-medium {
+  background: rgba(47, 107, 79, 0.15);
+  border-color: var(--ok);
+}
+
+.conf-low {
+  background: rgba(196, 140, 38, 0.15);
+  border-color: var(--warn);
+}
+
+.conf-unknown {
+  opacity: 0.7;
+}
+
+.evidence {
+  font-size: 0.82rem;
+  color: var(--muted);
+  word-break: break-word;
 }
